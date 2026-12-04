@@ -1,0 +1,3 @@
+[submodule "skills/apple-design"]
+	path = skills/apple-design
+	url = https://github.com/dickwu/apple-design-skill.git

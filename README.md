@@ -28,6 +28,14 @@ Many skills in this repo are open source (Apache 2.0). We've also included the d
 - [./spec](./spec): The Agent Skills specification
 - [./template](./template): Skill template
 
+[`apple-design`](https://github.com/dickwu/apple-design-skill) is pinned as a Git submodule. After cloning or pulling this repository, initialize it with:
+
+```sh
+git submodule update --init -- skills/apple-design
+```
+
+The upstream MIT license does not cover Apple's Human Interface Guidelines text. That material remains in the upstream dependency, not in this repository's Git tree.
+
 # Try in Claude Code, Claude.ai, and the API
 
 ## Claude Code
