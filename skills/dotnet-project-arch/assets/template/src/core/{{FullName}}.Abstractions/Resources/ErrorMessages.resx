@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="invalid_request.title" xml:space="preserve">
+    <value>请求参数无效</value>
+  </data>
+  <data name="invalid_request.detail" xml:space="preserve">
+    <value>请求格式或参数不符合要求，请检查后重试。</value>
+  </data>
+  <data name="unauthorized.title" xml:space="preserve">
+    <value>需要登录</value>
+  </data>
+  <data name="unauthorized.detail" xml:space="preserve">
+    <value>登录状态已失效或缺少有效凭据，请重新登录后再试。</value>
+  </data>
+  <data name="forbidden.title" xml:space="preserve">
+    <value>没有操作权限</value>
+  </data>
+  <data name="forbidden.detail" xml:space="preserve">
+    <value>当前账号没有执行此操作的权限，请联系管理员授权。</value>
+  </data>
+  <data name="not_found.title" xml:space="preserve">
+    <value>未找到请求的资源</value>
+  </data>
+  <data name="not_found.detail" xml:space="preserve">
+    <value>未找到请求的资源，或当前账号无权访问。</value>
+  </data>
+  <data name="method_not_allowed.title" xml:space="preserve">
+    <value>不支持的请求方式</value>
+  </data>
+  <data name="method_not_allowed.detail" xml:space="preserve">
+    <value>当前接口不支持该请求方法，请检查调用方式。</value>
+  </data>
+  <data name="conflict.title" xml:space="preserve">
+    <value>操作与当前状态冲突</value>
+  </data>
+  <data name="conflict.detail" xml:space="preserve">
+    <value>当前资源状态与请求操作冲突，请刷新页面核对后重试。</value>
+  </data>
+  <data name="validation_failed.title" xml:space="preserve">
+    <value>输入内容未通过校验</value>
+  </data>
+  <data name="validation_failed.detail" xml:space="preserve">
+    <value>部分字段不符合要求，请根据提示修改后重新提交。</value>
+  </data>
+  <data name="rate_limited.title" xml:space="preserve">
+    <value>请求过于频繁</value>
+  </data>
+  <data name="rate_limited.detail" xml:space="preserve">
+    <value>当前操作频率已超过限制，请稍后再试。</value>
+  </data>
+  <data name="service_unavailable.title" xml:space="preserve">
+    <value>服务暂时不可用</value>
+  </data>
+  <data name="service_unavailable.detail" xml:space="preserve">
+    <value>依赖服务暂时不可用，请稍后重试。若问题持续，请联系管理员并提供请求编号。</value>
+  </data>
+  <data name="internal_error.title" xml:space="preserve">
+    <value>服务器内部错误</value>
+  </data>
+  <data name="internal_error.detail" xml:space="preserve">
+    <value>系统处理请求时发生异常，请稍后重试；若问题持续，请联系管理员并提供请求编号。</value>
+  </data>
+  <data name="validation.required.title" xml:space="preserve">
+    <value>缺少必填字段</value>
+  </data>
+  <data name="validation.required.detail" xml:space="preserve">
+    <value>此字段为必填项，请填写后再提交。</value>
+  </data>
+  <data name="validation.max_length.title" xml:space="preserve">
+    <value>内容长度超出限制</value>
+  </data>
+  <data name="validation.max_length.detail" xml:space="preserve">
+    <value>长度不能超过 {maxLength} 个字符。</value>
+  </data>
+  <data name="validation.min_length.title" xml:space="preserve">
+    <value>内容长度不足</value>
+  </data>
+  <data name="validation.min_length.detail" xml:space="preserve">
+    <value>长度不能少于 {minLength} 个字符。</value>
+  </data>
+  <data name="validation.out_of_range.title" xml:space="preserve">
+    <value>数值超出允许范围</value>
+  </data>
+  <data name="validation.out_of_range.detail" xml:space="preserve">
+    <value>数值必须在 {min} 到 {max} 之间。</value>
+  </data>
+  <data name="validation.invalid_format.title" xml:space="preserve">
+    <value>格式不符合要求</value>
+  </data>
+  <data name="validation.invalid_format.detail" xml:space="preserve">
+    <value>输入格式不符合要求，请检查后重新输入。</value>
+  </data>
+  <data name="validation.duplicate_item.title" xml:space="preserve">
+    <value>存在重复项</value>
+  </data>
+  <data name="validation.duplicate_item.detail" xml:space="preserve">
+    <value>列表包含重复值 "{value}"，请移除重复项后重试。</value>
+  </data>
+</root>

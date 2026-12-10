@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <InternalsVisibleTo Include="{{FullName}}.Migrator" />
+    <InternalsVisibleTo Include="{{FullName}}.Persistence.PostgreSql" />
+    <InternalsVisibleTo Include="{{FullName}}.Persistence.EntityFramework.Tests" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../core/{{FullName}}.Abstractions/{{FullName}}.Abstractions.csproj" />
+  </ItemGroup>
+</Project>

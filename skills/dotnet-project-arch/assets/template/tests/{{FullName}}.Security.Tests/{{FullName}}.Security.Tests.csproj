@@ -1,0 +1,6 @@
+<Project Sdk="MSTest.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../../src/core/{{FullName}}/{{FullName}}.csproj" />
+    <ProjectReference Include="../../src/providers/security/{{FullName}}.Security/{{FullName}}.Security.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,56 @@
+<Solution>
+    <Folder Name="/docker/">
+        <File Path=".dockerignore" />
+        <File Path="docker/README.md" />
+        <Project Path="docker/docker-compose.dcproj" Id="{{DockerProjectGuid}}">
+            <Build />
+        </Project>
+    </Folder>
+    <Folder Name="/Solution Items/">
+        <File Path=".editorconfig" />
+        <File Path=".env.example" />
+        <File Path=".gitattributes" />
+        <File Path=".gitignore" />
+        <File Path="Directory.Build.props" />
+        <File Path="Directory.Packages.props" />
+        <File Path="global.json" />
+        <File Path="README.md" />
+    </Folder>
+    <Folder Name="/src/" />
+    <Folder Name="/src/app/" />
+    <Folder Name="/src/app/aspire/">
+        <Project Path="src/app/aspire/{{FullName}}.AppHost/{{FullName}}.AppHost.csproj" />
+        <Project Path="src/app/aspire/{{FullName}}.ServiceDefaults/{{FullName}}.ServiceDefaults.csproj" />
+    </Folder>
+    <Folder Name="/src/app/webapi/">
+        <Project Path="src/app/webapi/{{FullName}}.WebApi/{{FullName}}.WebApi.csproj" />
+    </Folder>
+    <Folder Name="/src/core/">
+        <Project Path="src/core/{{FullName}}.Abstractions/{{FullName}}.Abstractions.csproj" />
+        <Project Path="src/core/{{FullName}}/{{FullName}}.csproj" />
+    </Folder>
+    <Folder Name="/src/providers/" />
+    <Folder Name="/src/providers/cache/">
+        <Project Path="src/providers/cache/{{FullName}}.Cache.Redis/{{FullName}}.Cache.Redis.csproj" />
+    </Folder>
+    <Folder Name="/src/providers/persistence/">
+        <Project Path="src/providers/persistence/{{FullName}}.Migrator/{{FullName}}.Migrator.csproj" />
+        <Project Path="src/providers/persistence/{{FullName}}.Persistence.EntityFramework/{{FullName}}.Persistence.EntityFramework.csproj" />
+        <Project Path="src/providers/persistence/{{FullName}}.Persistence.PostgreSql/{{FullName}}.Persistence.PostgreSql.csproj" />
+    </Folder>
+    <Folder Name="/src/providers/queue/">
+        <Project Path="src/providers/queue/{{FullName}}.Queue.Redis/{{FullName}}.Queue.Redis.csproj" />
+    </Folder>
+    <Folder Name="/src/providers/security/">
+        <Project Path="src/providers/security/{{FullName}}.Security/{{FullName}}.Security.csproj" />
+    </Folder>
+    <Folder Name="/tests/">
+        <File Path="tests/Directory.Build.props" />
+        <Project Path="tests/{{FullName}}.Abstractions.UnitTests/{{FullName}}.Abstractions.UnitTests.csproj" />
+        <Project Path="tests/{{FullName}}.Cache.Redis.Tests/{{FullName}}.Cache.Redis.Tests.csproj" />
+        <Project Path="tests/{{FullName}}.Persistence.EntityFramework.Tests/{{FullName}}.Persistence.EntityFramework.Tests.csproj" />
+        <Project Path="tests/{{FullName}}.Queue.Redis.Tests/{{FullName}}.Queue.Redis.Tests.csproj" />
+        <Project Path="tests/{{FullName}}.Security.Tests/{{FullName}}.Security.Tests.csproj" />
+        <Project Path="tests/{{FullName}}.WebApi.Tests/{{FullName}}.WebApi.Tests.csproj" />
+    </Folder>
+</Solution>

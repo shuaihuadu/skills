@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+	<PropertyGroup>
+		<RootNamespace>{{FullName}}</RootNamespace>
+	</PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="{{FullName}}" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Folder Include="Core/Models/" />
+    <Folder Include="Core/Repositories/" />
+    <Folder Include="Core/Services/" />
+    <Folder Include="Providers/FileStorage/" />
+    <Folder Include="Providers/Persistence/" />
+  </ItemGroup>
+</Project>

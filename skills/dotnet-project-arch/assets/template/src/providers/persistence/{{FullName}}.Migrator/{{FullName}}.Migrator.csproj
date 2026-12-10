@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk.Worker">
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="{{FullName}}.Persistence.EntityFramework.Tests" />
+    <ProjectReference Include="../../../core/{{FullName}}/{{FullName}}.csproj" />
+    <ProjectReference Include="../{{FullName}}.Persistence.EntityFramework/{{FullName}}.Persistence.EntityFramework.csproj" />
+    <ProjectReference Include="../../security/{{FullName}}.Security/{{FullName}}.Security.csproj" />
+  </ItemGroup>
+</Project>

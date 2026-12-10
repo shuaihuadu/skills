@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="invalid_request.title" xml:space="preserve">
+    <value>Invalid request</value>
+  </data>
+  <data name="invalid_request.detail" xml:space="preserve">
+    <value>The request format or parameters are invalid. Check your input and try again.</value>
+  </data>
+  <data name="unauthorized.title" xml:space="preserve">
+    <value>Authentication required</value>
+  </data>
+  <data name="unauthorized.detail" xml:space="preserve">
+    <value>Your session has expired or credentials are missing. Sign in again to continue.</value>
+  </data>
+  <data name="forbidden.title" xml:space="preserve">
+    <value>Access denied</value>
+  </data>
+  <data name="forbidden.detail" xml:space="preserve">
+    <value>You do not have permission to perform this action. Contact your administrator for access.</value>
+  </data>
+  <data name="not_found.title" xml:space="preserve">
+    <value>Resource not found</value>
+  </data>
+  <data name="not_found.detail" xml:space="preserve">
+    <value>The requested resource was not found or you do not have access to it.</value>
+  </data>
+  <data name="method_not_allowed.title" xml:space="preserve">
+    <value>Method not allowed</value>
+  </data>
+  <data name="method_not_allowed.detail" xml:space="preserve">
+    <value>This HTTP method is not supported for the requested endpoint.</value>
+  </data>
+  <data name="conflict.title" xml:space="preserve">
+    <value>Resource conflict</value>
+  </data>
+  <data name="conflict.detail" xml:space="preserve">
+    <value>The requested action conflicts with the current state of the resource. Refresh and try again.</value>
+  </data>
+  <data name="validation_failed.title" xml:space="preserve">
+    <value>Validation failed</value>
+  </data>
+  <data name="validation_failed.detail" xml:space="preserve">
+    <value>Some fields did not pass validation. Review the highlighted items and try again.</value>
+  </data>
+  <data name="rate_limited.title" xml:space="preserve">
+    <value>Too many requests</value>
+  </data>
+  <data name="rate_limited.detail" xml:space="preserve">
+    <value>Request rate limit exceeded. Please wait a moment and try again.</value>
+  </data>
+  <data name="service_unavailable.title" xml:space="preserve">
+    <value>Service temporarily unavailable</value>
+  </data>
+  <data name="service_unavailable.detail" xml:space="preserve">
+    <value>A required dependency is currently unavailable. Please try again later, or contact the administrator with the request ID.</value>
+  </data>
+  <data name="internal_error.title" xml:space="preserve">
+    <value>Internal server error</value>
+  </data>
+  <data name="internal_error.detail" xml:space="preserve">
+    <value>Something went wrong while processing your request. Please try again later, or contact the administrator with the request ID.</value>
+  </data>
+  <data name="validation.required.title" xml:space="preserve">
+    <value>Required field missing</value>
+  </data>
+  <data name="validation.required.detail" xml:space="preserve">
+    <value>This field is required.</value>
+  </data>
+  <data name="validation.max_length.title" xml:space="preserve">
+    <value>Maximum length exceeded</value>
+  </data>
+  <data name="validation.max_length.detail" xml:space="preserve">
+    <value>Must not exceed {maxLength} characters.</value>
+  </data>
+  <data name="validation.min_length.title" xml:space="preserve">
+    <value>Minimum length not met</value>
+  </data>
+  <data name="validation.min_length.detail" xml:space="preserve">
+    <value>Must be at least {minLength} characters.</value>
+  </data>
+  <data name="validation.out_of_range.title" xml:space="preserve">
+    <value>Value out of range</value>
+  </data>
+  <data name="validation.out_of_range.detail" xml:space="preserve">
+    <value>Value must be between {min} and {max}.</value>
+  </data>
+  <data name="validation.invalid_format.title" xml:space="preserve">
+    <value>Invalid format</value>
+  </data>
+  <data name="validation.invalid_format.detail" xml:space="preserve">
+    <value>The value format is invalid. Check your input and try again.</value>
+  </data>
+  <data name="validation.duplicate_item.title" xml:space="preserve">
+    <value>Duplicate item</value>
+  </data>
+  <data name="validation.duplicate_item.detail" xml:space="preserve">
+    <value>Duplicate value "{value}" is not allowed. Remove the duplicate and try again.</value>
+  </data>
+</root>

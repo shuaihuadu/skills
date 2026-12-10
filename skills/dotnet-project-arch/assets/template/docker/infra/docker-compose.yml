@@ -1,0 +1,65 @@
+services:
+  postgres:
+    image: postgres:19.0
+    networks:
+      - {{ProductLower}}-network
+    environment:
+      POSTGRES_DB: {{ProductSnake}}
+      POSTGRES_USER: {{ProductSnake}}
+      POSTGRES_PASSWORD: ${{{ProductUpper}}_POSTGRES_PASSWORD:?set {{ProductUpper}}_POSTGRES_PASSWORD}
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "{{ProductSnake}}", "-d", "{{ProductSnake}}"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  redis:
+    image: redis:8-alpine
+    networks:
+      - {{ProductLower}}-network
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  nginx:
+    image: nginx:stable-alpine
+    networks:
+      - {{ProductLower}}-network
+    ports:
+      - "127.0.0.1:${{{ProductUpper}}_NGINX_PORT:-32002}:80"
+    volumes:
+      - type: bind
+        source: ./nginx/default.conf
+        target: /etc/nginx/conf.d/default.conf
+        read_only: true
+        bind:
+          create_host_path: false
+
+  grafana:
+    image: grafana/otel-lgtm:latest
+    profiles: [local-grafana]
+    networks:
+      - {{ProductLower}}-network
+    ports:
+      - "127.0.0.1:${{{ProductUpper}}_GRAFANA_PORT:-32011}:3000"
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - grafana-data:/data
+
+networks:
+  {{ProductLower}}-network:
+    driver: bridge
+
+volumes:
+  postgres-data:
+  redis-data:
+  grafana-data:
