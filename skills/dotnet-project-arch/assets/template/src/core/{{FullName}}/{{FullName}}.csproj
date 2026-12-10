@@ -7,9 +7,9 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../{{FullName}}.Abstractions/{{FullName}}.Abstractions.csproj" />
-    <ProjectReference Include="../../providers/cache/{{FullName}}.Cache.Redis/{{FullName}}.Cache.Redis.csproj" />
-    <ProjectReference Include="../../providers/persistence/{{FullName}}.Persistence.PostgreSql/{{FullName}}.Persistence.PostgreSql.csproj" />
-    <ProjectReference Include="../../providers/queue/{{FullName}}.Queue.Redis/{{FullName}}.Queue.Redis.csproj" />
-    <ProjectReference Include="../../providers/security/{{FullName}}.Security/{{FullName}}.Security.csproj" />
+    <ProjectReference Include="../../providers/cache/{{FullName}}.Cache.Redis/{{FullName}}.Cache.Redis.csproj" PrivateAssets="compile" />
+    <ProjectReference Include="../../providers/persistence/{{FullName}}.Persistence.PostgreSql/{{FullName}}.Persistence.PostgreSql.csproj" PrivateAssets="compile" />
+    <ProjectReference Include="../../providers/queue/{{FullName}}.Queue.Redis/{{FullName}}.Queue.Redis.csproj" PrivateAssets="compile" />
+    <ProjectReference Include="../../providers/security/{{FullName}}.Security/{{FullName}}.Security.csproj" PrivateAssets="compile" />
   </ItemGroup>
 </Project>

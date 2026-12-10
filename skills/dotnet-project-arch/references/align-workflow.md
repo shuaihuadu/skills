@@ -13,7 +13,7 @@
    - 是否存在 `Abstractions` / `Core` / `Providers` / `App` 分层。
    - 检查 `Controller` 是否直接注入 `DbContext` / `IRepository` 或堆砌业务逻辑。
    - 检查 `Repository` 是否包含业务规则判断或跨仓储编排。
-   - 检查 Provider 注册是否满足「组装层定义 `Use...`、具体 Provider 只定义 `Add...`」原则。
+   - 检查 Provider 注册是否满足「组装层定义 `public Use...`（单键读取配置）、具体 Provider 只定义 `internal Add...` + `<InternalsVisibleTo>`、组装工程引用 Provider 标记 `PrivateAssets="compile"` 防止宿主编译期穿透访问具体实现」原则。
 3. **基础设施能力现状**：
    - 错误处理（是否采用 RFC 9457 `ProblemDetails` + 统一 `ErrorDescriptor` + Resx 多语言）。
    - HTTP 管线（日期 API 版本控制、小写路由转换、Swagger 版本分组、`RequestTraceMiddleware`、隐藏 Kestrel `Server` 头、DI 启动校验 `ValidateScopes` / `ValidateOnBuild`）。
