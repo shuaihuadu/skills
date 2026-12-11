@@ -1,0 +1,17 @@
+services:
+  migrator:
+    build:
+      context: ..
+      dockerfile: src/providers/persistence/{{FullName}}.Migrator/Dockerfile
+    restart: "no"
+    networks:
+      - {{ProductLower}}-network
+    environment:
+      ConnectionStrings__{{Product}}DbConnection: 'Host=postgres;Database={{ProductSnake}};Username={{ProductSnake}};Password=${{{ProductUpper}}_POSTGRES_PASSWORD:?set {{ProductUpper}}_POSTGRES_PASSWORD}'
+      {{Product}}__Providers__PersistenceProvider: PostgreSql
+      {{Product}}__Persistence__PostgreSql__Schema: {{ProductSnake}}
+      {{Product}}__Integrity__ActiveVersion: ${{{Product}}__Integrity__ActiveVersion:?set the active integrity key version}
+      {{Product}}__Integrity__Keys__v1: ${{{Product}}__Integrity__Keys__v1:?set the v1 integrity key}
+    depends_on:
+      postgres:
+        condition: service_healthy

@@ -1,0 +1,11 @@
+<Project Sdk="MSTest.Sdk">
+  <ItemGroup>
+    <PackageReference Include="EFCore.NamingConventions" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/core/{{FullName}}/{{FullName}}.csproj" />
+    <ProjectReference Include="../../src/providers/persistence/{{FullName}}.Migrator/{{FullName}}.Migrator.csproj" />
+    <ProjectReference Include="../../src/providers/persistence/{{FullName}}.Persistence.PostgreSql/{{FullName}}.Persistence.PostgreSql.csproj" />
+  </ItemGroup>
+</Project>

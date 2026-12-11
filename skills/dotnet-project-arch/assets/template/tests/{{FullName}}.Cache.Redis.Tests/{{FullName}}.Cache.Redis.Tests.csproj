@@ -1,0 +1,12 @@
+<Project Sdk="MSTest.Sdk">
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Configuration" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
+    <PackageReference Include="Testcontainers.Redis" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/core/{{FullName}}/{{FullName}}.csproj" />
+    <ProjectReference Include="../../src/providers/cache/{{FullName}}.Cache.Redis/{{FullName}}.Cache.Redis.csproj" />
+    <ProjectReference Include="../../src/providers/queue/{{FullName}}.Queue.Redis/{{FullName}}.Queue.Redis.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,6 @@
+<Project Sdk="MSTest.Sdk">
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="../../src/app/webapi/{{FullName}}.WebApi/{{FullName}}.WebApi.csproj" />
+  </ItemGroup>
+</Project>
