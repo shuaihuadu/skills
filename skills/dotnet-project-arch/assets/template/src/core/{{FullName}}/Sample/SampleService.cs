@@ -9,18 +9,25 @@ namespace {{FullName}};
 public sealed class SampleService(ISampleRepository sampleRepository) : ISampleService
 {
     /// <inheritdoc />
-    public Task<PagedResult<Sample>> GetPagedListAsync(
+    public async Task<PagedResult<SampleResponse>> GetPagedListAsync(
         string? keyword = null,
         SampleStatus? status = null,
         int pageNumber = 1,
         int pageSize = Constants.PageSize,
         CancellationToken cancellationToken = default)
     {
-        return sampleRepository.GetPagedListAsync(keyword, status, pageNumber, pageSize, cancellationToken);
+        PagedResult<Sample> result = await sampleRepository.GetPagedListAsync(keyword, status, pageNumber, pageSize, cancellationToken).ConfigureAwait(false);
+        return new PagedResult<SampleResponse>([.. result.Items.Select(ToResponse)], result.TotalCount, result.PageNumber, result.PageSize);
     }
 
     /// <inheritdoc />
-    public async Task<Sample> GetByIdAsync(string id, CancellationToken cancellationToken = default)
+    public async Task<SampleResponse> GetByIdAsync(string id, CancellationToken cancellationToken = default)
+    {
+        Sample sample = await this.GetModelByIdAsync(id, cancellationToken).ConfigureAwait(false);
+        return ToResponse(sample);
+    }
+
+    private async Task<Sample> GetModelByIdAsync(string id, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(id))
         {
@@ -32,15 +39,14 @@ public sealed class SampleService(ISampleRepository sampleRepository) : ISampleS
     }
 
     /// <inheritdoc />
-    public async Task<Sample> CreateAsync(
-        string code,
-        string name,
-        string? description = null,
+    public async Task<SampleResponse> CreateAsync(
+        SampleCreateRequest request,
         CancellationToken cancellationToken = default)
     {
-        string normalizedCode = NormalizeRequired(code, "code", 64);
-        string normalizedName = NormalizeRequired(name, "name", 200);
-        string? normalizedDescription = NormalizeOptional(description, "description", 1000);
+        ArgumentNullException.ThrowIfNull(request);
+        string normalizedCode = NormalizeRequired(request.Code, "code", 64);
+        string normalizedName = NormalizeRequired(request.Name, "name", 200);
+        string? normalizedDescription = NormalizeOptional(request.Description, "description", 1000);
 
         bool exists = await sampleRepository.ExistsByCodeAsync(normalizedCode, cancellationToken: cancellationToken)
             .ConfigureAwait(false);
@@ -61,31 +67,31 @@ public sealed class SampleService(ISampleRepository sampleRepository) : ISampleS
             CreatedTime: now,
             ModifiedTime: now);
 
-        return await sampleRepository.AddAsync(sample, cancellationToken).ConfigureAwait(false);
+        Sample saved = await sampleRepository.AddAsync(sample, cancellationToken).ConfigureAwait(false);
+        return ToResponse(saved);
     }
 
     /// <inheritdoc />
-    public async Task<Sample> UpdateAsync(
+    public async Task<SampleResponse> UpdateAsync(
         string id,
-        string name,
-        string? description,
-        SampleStatus status,
+        SampleUpdateRequest request,
         CancellationToken cancellationToken = default)
     {
-        Sample existing = await this.GetByIdAsync(id, cancellationToken).ConfigureAwait(false);
-        string normalizedName = NormalizeRequired(name, "name", 200);
-        string? normalizedDescription = NormalizeOptional(description, "description", 1000);
+        ArgumentNullException.ThrowIfNull(request);
+        Sample existing = await this.GetModelByIdAsync(id, cancellationToken).ConfigureAwait(false);
+        string normalizedName = NormalizeRequired(request.Name, "name", 200);
+        string? normalizedDescription = NormalizeOptional(request.Description, "description", 1000);
 
         Sample updated = existing with
         {
             Name = normalizedName,
             Description = normalizedDescription,
-            Status = status,
+            Status = request.Status,
             ModifiedTime = DateTimeOffset.UtcNow
         };
 
         Sample? saved = await sampleRepository.UpdateAsync(updated, cancellationToken).ConfigureAwait(false);
-        return saved ?? throw new {{Product}}Exception(CommonErrors.NotFound);
+        return ToResponse(saved ?? throw new {{Product}}Exception(CommonErrors.NotFound));
     }
 
     /// <inheritdoc />
@@ -102,6 +108,9 @@ public sealed class SampleService(ISampleRepository sampleRepository) : ISampleS
             throw new {{Product}}Exception(CommonErrors.NotFound);
         }
     }
+
+    private static SampleResponse ToResponse(Sample sample) => new(
+        sample.Id, sample.Code, sample.Name, sample.Description, sample.Status.ToString(), sample.CreatedTime, sample.ModifiedTime);
 
     private static string NormalizeRequired(string value, string fieldName, int maxLength)
     {

@@ -38,16 +38,53 @@ public static class {{Product}}BuilderExtensions
     }
 
     /// <summary>
-    /// 使用启动时校验的密钥快照注册加密、完整性校验及密码哈希组件。
+    /// 根据应用配置注册对称加密提供程序，未指定时使用 AES-GCM。
     /// </summary>
-    /// <param name="builder">用于读取部署配置并注册安全组件的构建器。</param>
+    /// <param name="builder">用于注册对称加密的构建器。</param>
     /// <returns>传入的构建器，便于链式配置。</returns>
-    /// <exception cref="InvalidOperationException">必需的密钥配置缺失或无效；本次调用不会添加任何安全组件。</exception>
-    public static {{Product}}Builder UseSecurity(this {{Product}}Builder builder)
+    /// <exception cref="InvalidOperationException">加密配置缺失或无效。</exception>
+    /// <exception cref="NotSupportedException">所选提供程序未实现。</exception>
+    public static {{Product}}Builder UseSymmetricEncryption(this {{Product}}Builder builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
 
-        builder.Services.AddSecurity(builder.Configuration);
+        SymmetricEncryptionProviderType providerType = builder.Configuration.GetValue(
+            $"{{{Product}}Options.ConfigurationSectionName}:{nameof({{Product}}Options.SymmetricEncryptionProvider)}", SymmetricEncryptionProviderType.Default);
+        switch (providerType)
+        {
+            case SymmetricEncryptionProviderType.Default:
+            case SymmetricEncryptionProviderType.AesGcm:
+                builder.Services.AddAesGcmEncryption(builder.Configuration);
+                break;
+            default:
+                throw new NotSupportedException("Unsupported symmetric encryption provider type.");
+        }
+
+        return builder;
+    }
+
+    /// <summary>
+    /// 根据应用配置注册数据完整性提供程序，未指定时使用 HMAC-SHA256。
+    /// </summary>
+    /// <param name="builder">用于注册数据完整性校验的构建器。</param>
+    /// <returns>传入的构建器。</returns>
+    /// <exception cref="InvalidOperationException">完整性配置缺失或无效。</exception>
+    /// <exception cref="NotSupportedException">所选提供程序未实现。</exception>
+    public static {{Product}}Builder UseDataIntegrity(this {{Product}}Builder builder)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+
+        DataIntegrityProviderType providerType = builder.Configuration.GetValue(
+            $"{{{Product}}Options.ConfigurationSectionName}:{nameof({{Product}}Options.DataIntegrityProvider)}", DataIntegrityProviderType.Default);
+        switch (providerType)
+        {
+            case DataIntegrityProviderType.Default:
+            case DataIntegrityProviderType.HmacSha256:
+                builder.Services.AddHmacSha256Integrity(builder.Configuration);
+                break;
+            default:
+                throw new NotSupportedException("Unsupported data integrity provider type.");
+        }
 
         return builder;
     }

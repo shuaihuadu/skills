@@ -6,11 +6,11 @@ namespace {{FullName}}.Security.Tests;
 [TestClass]
 public sealed class SecurityProviderTests
 {
-    private const string MasterKey = "{{ProductUpper}}_MASTER_KEY";
-    private const string EncryptionVersion = "{{Product}}:Encryption:ActiveVersion";
-    private const string HistoricalEncryptionKey = "{{Product}}:Encryption:Keys:v1";
-    private const string IntegrityVersion = "{{Product}}:Integrity:ActiveVersion";
-    private const string IntegrityKey = "{{Product}}:Integrity:Keys:h1";
+    private const string MasterKey = "{{Product}}:Security:Encryption:MasterKey";
+    private const string EncryptionVersion = "{{Product}}:Security:Encryption:ActiveVersion";
+    private const string HistoricalEncryptionKey = "{{Product}}:Security:Encryption:Keys:v1";
+    private const string IntegrityVersion = "{{Product}}:Security:Integrity:ActiveVersion";
+    private const string IntegrityKey = "{{Product}}:Security:Integrity:Keys:h1";
 
     /// <summary>
     /// 验证 v1 密文布局、随机 nonce 和跨版本解密。
@@ -97,9 +97,9 @@ public sealed class SecurityProviderTests
     [DataRow(MasterKey, "test-invalid-secret!", MasterKey)]
     [DataRow(MasterKey, "dGVzdA==", MasterKey)]
     [DataRow(EncryptionVersion, null, EncryptionVersion)]
-    [DataRow(HistoricalEncryptionKey, "test-duplicate-secret!", "{{Product}}:Encryption:Keys")]
-    [DataRow(IntegrityKey, "test-invalid-integrity-secret!", "{{Product}}:Integrity:Keys")]
-    public void UseSecurity_WhenKeyConfigurationIsInvalid_RejectsRegistration(string key, string? value, string diagnostic)
+    [DataRow(HistoricalEncryptionKey, "test-duplicate-secret!", "{{Product}}:Security:Encryption:Keys")]
+    [DataRow(IntegrityKey, "test-invalid-integrity-secret!", "{{Product}}:Security:Integrity:Keys")]
+    public void UseProvider_WhenKeyConfigurationIsInvalid_RejectsRegistration(string key, string? value, string diagnostic)
     {
         // Arrange
         IConfiguration configuration = CreateConfiguration();
@@ -109,7 +109,17 @@ public sealed class SecurityProviderTests
         ServiceDescriptor[] initialServices = [.. services];
 
         // Act
-        InvalidOperationException exception = Assert.ThrowsExactly<InvalidOperationException>(() => builder.UseSecurity());
+        InvalidOperationException exception = Assert.ThrowsExactly<InvalidOperationException>(() =>
+        {
+            if (key == IntegrityKey)
+            {
+                builder.UseDataIntegrity();
+            }
+            else
+            {
+                builder.UseSymmetricEncryption();
+            }
+        });
 
         // Assert
         StringAssert.Contains(exception.Message, diagnostic);
@@ -129,7 +139,7 @@ public sealed class SecurityProviderTests
         byte[] signature = original.Sign(message, original.ActiveVersion);
 
         configuration[IntegrityVersion] = "h2";
-        configuration["{{Product}}:Integrity:Keys:h2"] = EncodeKey(0x55);
+        configuration["{{Product}}:Security:Integrity:Keys:h2"] = EncodeKey(0x55);
         HmacSha256IntegrityProvider rotated = new(configuration);
 
         Assert.HasCount(32, signature);
@@ -142,32 +152,102 @@ public sealed class SecurityProviderTests
     }
 
     /// <summary>
-    /// 验证安全注册可正确提供加密、完整性签名以及标准 IdentityV3 密码哈希组件。
+    /// 验证独立的安全提供程序可以一起组装。
     /// </summary>
     [TestMethod]
-    public void UseSecurity_WhenConfigured_RegistersCryptographyAndPasswordHashing()
+    public void UseProviders_WhenConfigured_RegistersCryptography()
     {
         // Arrange
         ServiceCollection services = new();
         {{Product}}Builder builder = services.Add{{Product}}(CreateConfiguration());
-        PasswordHasher<object> previousHasher = new();
-        object user = new();
-
         // Act
-        builder.UseSecurity();
+        builder.UseSymmetricEncryption().UseDataIntegrity();
         using ServiceProvider provider = services.BuildServiceProvider();
-        IPasswordHasher<object> hasher = provider.GetRequiredService<IPasswordHasher<object>>();
-        string hash = hasher.HashPassword(user, "test-password");
 
         // Assert
         Assert.IsInstanceOfType<AesGcmSymmetricEncryptionProvider>(provider.GetRequiredService<ISymmetricEncryptionProvider>());
         Assert.IsInstanceOfType<HmacSha256IntegrityProvider>(provider.GetRequiredService<IDataIntegrityProvider>());
+        Assert.IsNull(provider.GetService<IPasswordHasher<object>>());
+    }
+
+    /// <summary>验证密码哈希不依赖任何加密或完整性密钥。</summary>
+    [TestMethod]
+    public void AddPasswordHashing_WhenNoKeysConfigured_RegistersIdentityV3()
+    {
+        ServiceCollection services = new();
+        services.AddPasswordHashing();
+        using ServiceProvider provider = services.BuildServiceProvider();
+        IPasswordHasher<object> hasher = provider.GetRequiredService<IPasswordHasher<object>>();
+        PasswordHasher<object> previousHasher = new();
+        object user = new();
+        string hash = hasher.HashPassword(user, "test-password");
+
         byte[] encoded = Convert.FromBase64String(hash);
         Assert.AreEqual((byte)1, encoded[0]);
         Assert.AreEqual(210_000U, BinaryPrimitives.ReadUInt32BigEndian(encoded.AsSpan(5, 4)));
         Assert.AreEqual(PasswordVerificationResult.Success, hasher.VerifyHashedPassword(user, hash, "test-password"));
         Assert.AreEqual(PasswordVerificationResult.Failed, hasher.VerifyHashedPassword(user, hash, "wrong-password"));
         Assert.AreEqual(PasswordVerificationResult.SuccessRehashNeeded, hasher.VerifyHashedPassword(user, previousHasher.HashPassword(user, "test-password"), "test-password"));
+    }
+
+    /// <summary>验证只配置加密时不读取完整性密钥。</summary>
+    [TestMethod]
+    public void UseSymmetricEncryption_WhenIntegrityMissing_RegistersOnlyEncryption()
+    {
+        IConfiguration configuration = CreateConfiguration();
+        configuration[IntegrityVersion] = null;
+        configuration[IntegrityKey] = null;
+        ServiceCollection services = new();
+        services.Add{{Product}}(configuration).UseSymmetricEncryption();
+        using ServiceProvider provider = services.BuildServiceProvider();
+
+        Assert.IsNotNull(provider.GetRequiredService<ISymmetricEncryptionProvider>());
+        Assert.IsNull(provider.GetService<IDataIntegrityProvider>());
+    }
+
+    /// <summary>验证只配置完整性时不读取加密密钥。</summary>
+    [TestMethod]
+    public void UseDataIntegrity_WhenEncryptionMissing_RegistersOnlyIntegrity()
+    {
+        IConfiguration configuration = CreateConfiguration();
+        configuration[EncryptionVersion] = null;
+        configuration[MasterKey] = null;
+        ServiceCollection services = new();
+        services.Add{{Product}}(configuration).UseDataIntegrity();
+        using ServiceProvider provider = services.BuildServiceProvider();
+
+        Assert.IsNotNull(provider.GetRequiredService<IDataIntegrityProvider>());
+        Assert.IsNull(provider.GetService<ISymmetricEncryptionProvider>());
+    }
+
+    /// <summary>验证不支持的选择项在读取密钥或改变注册前被拒绝。</summary>
+    /// <param name="encryption">是否选择加密能力。</param>
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public void UseProvider_WhenSelectionUnsupported_RejectsRegistration(bool encryption)
+    {
+        string option = encryption ? "SymmetricEncryptionProvider" : "DataIntegrityProvider";
+        IConfiguration configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            [$"{{Product}}:Providers:{option}"] = "999",
+        }).Build();
+        ServiceCollection services = new();
+        {{Product}}Builder builder = services.Add{{Product}}(configuration);
+        ServiceDescriptor[] initialServices = [.. services];
+
+        Assert.ThrowsExactly<NotSupportedException>(() =>
+        {
+            if (encryption)
+            {
+                builder.UseSymmetricEncryption();
+            }
+            else
+            {
+                builder.UseDataIntegrity();
+            }
+        });
+        CollectionAssert.AreEqual(initialServices, services.ToArray());
     }
 
     private static IConfiguration CreateConfiguration() => new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>

@@ -1,6 +1,7 @@
 <Project Sdk="MSTest.Sdk">
   <ItemGroup>
     <ProjectReference Include="../../src/core/{{FullName}}/{{FullName}}.csproj" />
-    <ProjectReference Include="../../src/providers/security/{{FullName}}.Security/{{FullName}}.Security.csproj" />
+    <ProjectReference Include="../../src/providers/security/{{FullName}}.Encryption/{{FullName}}.Encryption.csproj" />
+    <ProjectReference Include="../../src/providers/security/{{FullName}}.DataIntegrity/{{FullName}}.DataIntegrity.csproj" />
   </ItemGroup>
 </Project>

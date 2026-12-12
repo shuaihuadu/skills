@@ -42,7 +42,8 @@
         <Project Path="src/providers/queue/{{FullName}}.Queue.Redis/{{FullName}}.Queue.Redis.csproj" />
     </Folder>
     <Folder Name="/src/providers/security/">
-        <Project Path="src/providers/security/{{FullName}}.Security/{{FullName}}.Security.csproj" />
+        <Project Path="src/providers/security/{{FullName}}.Encryption/{{FullName}}.Encryption.csproj" />
+        <Project Path="src/providers/security/{{FullName}}.DataIntegrity/{{FullName}}.DataIntegrity.csproj" />
     </Folder>
     <Folder Name="/tests/">
         <File Path="tests/Directory.Build.props" />

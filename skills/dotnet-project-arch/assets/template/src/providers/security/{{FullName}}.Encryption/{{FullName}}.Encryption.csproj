@@ -5,9 +5,9 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Extensions.Configuration" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
-    <PackageReference Include="Microsoft.Extensions.Identity.Core" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../../core/{{FullName}}.Abstractions/{{FullName}}.Abstractions.csproj" />
+    <Compile Include="../Shared/ConfigurationKeySet.cs" Link="Shared/ConfigurationKeySet.cs" />
   </ItemGroup>
 </Project>

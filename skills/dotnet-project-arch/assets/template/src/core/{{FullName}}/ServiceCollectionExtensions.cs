@@ -23,6 +23,23 @@ public static class ServiceCollectionExtensions
         return new {{Product}}Builder(services, configuration);
     }
 
+    /// <summary>
+    /// 注册标准 Identity V3 密码哈希，不读取加密或完整性密钥。
+    /// </summary>
+    /// <param name="services">用于注册密码哈希的服务集合。</param>
+    /// <returns>传入的服务集合。</returns>
+    public static IServiceCollection AddPasswordHashing(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.AddOptions<PasswordHasherOptions>().Configure(options =>
+        {
+            options.CompatibilityMode = PasswordHasherCompatibilityMode.IdentityV3;
+            options.IterationCount = 210_000;
+        });
+        services.AddSingleton(typeof(IPasswordHasher<>), typeof(PasswordHasher<>));
+        return services;
+    }
+
     private static IServiceCollection Add{{Product}}Services(this IServiceCollection services, IConfiguration configuration)
     {
         // 在此处注册核心业务服务。

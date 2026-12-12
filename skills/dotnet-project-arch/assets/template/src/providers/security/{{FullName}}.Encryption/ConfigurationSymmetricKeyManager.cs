@@ -1,11 +1,11 @@
 // Copyright (c) {{Company}}. All rights reserved.
 
-namespace {{FullName}}.Security;
+namespace {{FullName}}.Encryption;
 
 /// <inheritdoc />
 public sealed class ConfigurationSymmetricKeyManager(IConfiguration configuration) : ISymmetricKeyManager
 {
-    private readonly ConfigurationKeySet _keys = ConfigurationKeySet.Read(configuration.GetSection("{{Product}}:Encryption"), configuration);
+    private readonly ConfigurationKeySet _keys = ConfigurationKeySet.Read(configuration.GetSection("{{Product}}:Security:Encryption"), includeMasterKey: true);
 
     /// <inheritdoc />
     public string ActiveVersion => this._keys.ActiveVersion;

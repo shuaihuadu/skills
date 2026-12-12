@@ -29,16 +29,17 @@ SAMPLE_ONLY_FILES: Set[str] = {
     "src/core/{{FullName}}.Abstractions/Core/Models/SampleStatus.cs",
     "src/core/{{FullName}}.Abstractions/Core/Repositories/ISampleRepository.cs",
     "src/core/{{FullName}}.Abstractions/Core/Services/Sample/ISampleService.cs",
+    "src/core/{{FullName}}.Abstractions/Core/Services/Sample/SampleCreateRequest.cs",
+    "src/core/{{FullName}}.Abstractions/Core/Services/Sample/SampleUpdateRequest.cs",
+    "src/core/{{FullName}}.Abstractions/Core/Services/Sample/SampleResponse.cs",
     "src/core/{{FullName}}/Sample/SampleService.cs",
     "src/providers/persistence/{{FullName}}.Persistence.EntityFramework/Entities/SampleEntity.cs",
     "src/providers/persistence/{{FullName}}.Persistence.EntityFramework/Entities/Extensions/SampleExtensions.cs",
     "src/providers/persistence/{{FullName}}.Persistence.EntityFramework/EntityTypeConfigurations/SampleEntityConfiguration.cs",
     "src/providers/persistence/{{FullName}}.Persistence.EntityFramework/Provider/SampleRepository.cs",
     "src/app/webapi/{{FullName}}.WebApi/Controllers/{{ApiVersionNs}}/SamplesController.cs",
-    "src/app/webapi/{{FullName}}.WebApi/Controllers/{{ApiVersionNs}}/Models/SampleCreateRequest.cs",
-    "src/app/webapi/{{FullName}}.WebApi/Controllers/{{ApiVersionNs}}/Models/SampleUpdateRequest.cs",
-    "src/app/webapi/{{FullName}}.WebApi/Controllers/{{ApiVersionNs}}/Models/SampleResponse.cs",
     "src/app/webapi/{{FullName}}.WebApi/Controllers/{{ApiVersionNs}}/Models/PagedResponse.cs",
+    "tests/{{FullName}}.WebApi.Tests/SampleServiceTests.cs",
 }
 
 IDENTIFIER_PART_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")

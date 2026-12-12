@@ -2,7 +2,9 @@
 
 顶层 [Compose 文件](docker-compose.yml) 定义项目名。[基础设施](infra/docker-compose.yml)、[Migrator](migrator/docker-compose.yml) 和 [WebApi](webapi/docker-compose.yml) 各自定义服务。两个应用镜像分别使用各自项目目录中的 Dockerfile。
 
-参考 [环境变量模板](../.env.example) 在本目录配置 `.env`，不要提交密钥。启动顺序为 PostgreSQL 健康、一次性 Migrator 应用迁移并初始化种子数据后成功退出、WebApi 启动。首次初始化须配置 `{{Product}}__Bootstrap__AdminPassword`（16 至 256 字符）；管理员已存在时，重跑不需要再提供初始密码。
+参考 [环境变量模板](../.env.example) 在本目录配置 `.env`，不要提交密钥。启动顺序为 PostgreSQL 健康、一次性 Migrator 应用迁移并初始化已注册的种子数据后成功退出、WebApi 启动。种子贡献者按需注册，基座不预设账号或管理员密码。
+
+安全配置使用 `{{Product}}__Security__Encryption__...` 和 `{{Product}}__Security__Integrity__...`。模板清单仅注入首次部署的 `v1`；轮换不能只改 `.env` 中的 `ActiveVersion`。先在 WebApi 和需要该能力的 Migrator 清单中显式增加相应的 `Keys__<version>` 环境映射，再配置新活动密钥和全部保留的历史密钥。加密的 `MasterKey` 绑定活动版本，旧密钥转入历史 `Keys`；完整性校验的活动版本也必须出现在 `Keys` 中。保留原密钥值与版本，不把密钥写入镜像，配置在进程重新启动时加载。
 
 ## 本地基础设施
 

@@ -1,11 +1,11 @@
 // Copyright (c) {{Company}}. All rights reserved.
 
-namespace {{FullName}}.Security;
+namespace {{FullName}}.DataIntegrity;
 
 /// <inheritdoc />
 public sealed class HmacSha256IntegrityProvider(IConfiguration configuration) : IDataIntegrityProvider
 {
-    private readonly ConfigurationKeySet _keys = ConfigurationKeySet.Read(configuration.GetSection("{{Product}}:Integrity"));
+    private readonly ConfigurationKeySet _keys = ConfigurationKeySet.Read(configuration.GetSection("{{Product}}:Security:Integrity"));
 
     /// <inheritdoc />
     public string ActiveVersion => this._keys.ActiveVersion;

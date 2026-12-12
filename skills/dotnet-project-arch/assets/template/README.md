@@ -8,14 +8,15 @@
 
 - **Core（核心与抽象）**
   - `src/core/{{FullName}}.Abstractions`：能力契约（Cache / Persistence / Queue / Security）、通用 BuildingBlocks（错误码与本地化、业务 ID 扩展、分页/游标模型<!-- {{#IF_TENANT}} -->、多租户标识 `ITenant`<!-- {{#ENDIF_TENANT}} -->）及领域模型/仓储/服务接口。
-  - `src/core/{{FullName}}`：核心业务服务与宿主组装扩展（`Add{{Product}}()`、`UsePersistence()`、`UseCache()`、`UseQueue()`、`UseSecurity()`）。
+  - `src/core/{{FullName}}`：核心业务服务与宿主组装扩展（`Add{{Product}}()`、`UsePersistence()`、`UseCache()`、`UseQueue()`、`UseSymmetricEncryption()`、`UseDataIntegrity()`）；标准 `IPasswordHasher<T>` 通过 `AddPasswordHashing()` 独立注册，不读取加密或完整性密钥。
 - **Providers（基础设施实现）**
   - `src/providers/persistence/{{FullName}}.Persistence.EntityFramework`：EF Core 通用持久化基座（`{{Product}}DbContext`、审计拦截器<!-- {{#IF_TENANT}} -->、多租户全局查询过滤器<!-- {{#ENDIF_TENANT}} -->、动态过滤、Upsert 同步、值转换与迁移执行器）。
   - `src/providers/persistence/{{FullName}}.Persistence.PostgreSql`：PostgreSQL 专属上下文、Schema 隔离与设计时迁移支持。
   - `src/providers/persistence/{{FullName}}.Migrator`：独立数据库迁移与种子数据宿主进程。
   - `src/providers/cache/{{FullName}}.Cache.Redis`：Redis 缓存提供程序。
   - `src/providers/queue/{{FullName}}.Queue.Redis`：Redis 队列提供程序。
-  - `src/providers/security/{{FullName}}.Security`：AES-GCM 对称加密、HMAC-SHA256 完整性校验与 Identity V3 密码哈希。
+  - `src/providers/security/{{FullName}}.Encryption`：AES-GCM 对称加密与版本化加密密钥管理。
+  - `src/providers/security/{{FullName}}.DataIntegrity`：HMAC-SHA256 完整性校验。与加密工程仅链接共享内部密钥解析源码，独立注册和校验配置。
 - **App（运行宿主）**
   - `src/app/webapi/{{FullName}}.WebApi`：ASP.NET Core HTTP 宿主（日期 API 版本控制、Swagger、统一 RFC 9457 错误处理、Trace 关联中间件）。
   - `src/app/aspire/{{FullName}}.AppHost` & `{{FullName}}.ServiceDefaults`：.NET Aspire 本地开发编排与 OpenTelemetry / 健康检查 / 弹性策略默认配置。
@@ -24,15 +25,13 @@
 - **Tests**
   - `tests/`：基于 MSTest（Microsoft.Testing.Platform）的单元与集成测试套件。
 
-<!-- {{#IF_TENANT}} -->
 ## 多租户支持
 
+<!-- {{#IF_TENANT}} -->
 本项目已启用多租户基础设施：
 
 - 领域实体或持久化实体实现 `ITenant`（或继承 `TenantAuditMetaEntityBase`）即可自动获得 `TenantId` 写入补齐、更新防篡改与 EF Core 具名查询过滤器（`IQueryFilterProvider.TenantFilterName`）。
 <!-- {{#ELSE_TENANT}} -->
-## 多租户支持
-
 本项目未启用多租户基础设施（单租户模式）。持久化实体请继承 `AuditMetaEntityBase`。
 <!-- {{#ENDIF_TENANT}} -->
 
@@ -41,10 +40,10 @@
 
 本项目包含一套完整的 `Sample` 垂直分层示例，演示严格的 **WebApi → Service → Repository** 职责边界：
 
-- `src/core/{{FullName}}.Abstractions/Core/`：`Sample`、`SampleStatus`、`ISampleRepository`、`ISampleService`
+- `src/core/{{FullName}}.Abstractions/Core/`：领域模型 `Sample` / `SampleStatus`、仓储契约 `ISampleRepository`；`Services/Sample/` 按文件定义 `ISampleService` 与业务请求/响应。
 - `src/core/{{FullName}}/Sample/SampleService.cs`：统一承接字段校验、编码唯一性冲突校验与业务规则
 - `src/providers/persistence/{{FullName}}.Persistence.EntityFramework/`：`SampleEntity`、`SampleEntityConfiguration`、`SampleExtensions`、`SampleRepository`（纯 CRUD 与映射，无业务判断）
-- `src/app/webapi/{{FullName}}.WebApi/Controllers/{{ApiVersionNs}}/`：`SamplesController` 及边界 DTO（`SampleCreateRequest`、`SampleUpdateRequest`、`SampleResponse`、`PagedResponse<T>`）
+- `src/app/webapi/{{FullName}}.WebApi/Controllers/{{ApiVersionNs}}/`：`SamplesController` 复用业务请求/响应；仅 HTTP 分页包装 `PagedResponse<T>` 留在 WebApi。
 <!-- {{#ENDIF_SAMPLE}} -->
 
 ## 快速开始
@@ -58,6 +57,8 @@ dotnet test --solution {{Product}}.slnx
 
 ### 2. 使用 Aspire 本地运行
 
+安全配置按能力分组为 `{{Product}}:Security:Encryption`（`MasterKey`、`ActiveVersion`、历史 `Keys`）和 `{{Product}}:Security:Integrity`（`ActiveVersion`、`Keys`）。环境变量将冒号替换为双下划线。两类密钥独立配置，必须是 Base64 编码的 32 字节密钥；保留历史版本用于解密或验签，不应在进程每次启动时重新生成。
+
 先为 `AppHost` 配置本机 User Secrets（`Parameters:postgres-password`、`Parameters:encryption-key`、`Parameters:integrity-key`），然后运行：
 
 ```bash
@@ -66,7 +67,7 @@ dotnet run --project src/app/aspire/{{FullName}}.AppHost/{{FullName}}.AppHost.cs
 
 ### 3. 使用 Docker Compose 运行
 
-复制 `.env.example` 为 `.env` 并填好密钥后，在 `docker/` 目录执行：
+复制根目录 `.env.example` 为 `docker/.env` 并填好密钥后，在 `docker/` 目录执行：
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.override.yml -f webapi/docker-compose.yml -f webapi/docker-compose.override.yml -f migrator/docker-compose.yml -f infra/docker-compose.yml up -d --build

@@ -4,7 +4,6 @@ global using System.Text.Json;
 global using System.Transactions;
 global using {{FullName}}.Migrator;
 global using {{FullName}}.Persistence.PostgreSql;
-global using {{FullName}}.Security;
 global using Microsoft.AspNetCore.Identity;
 global using Microsoft.Data.Sqlite;
 global using Microsoft.EntityFrameworkCore;

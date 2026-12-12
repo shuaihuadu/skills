@@ -1,6 +1,6 @@
 // Copyright (c) {{Company}}. All rights reserved.
 
-namespace {{FullName}}.Security;
+namespace {{FullName}}.Security.Shared;
 
 /// <summary>
 /// 保存从配置加载的版本化密钥，供加密和完整性签名实现按版本取用。
@@ -34,15 +34,15 @@ internal sealed class ConfigurationKeySet(string activeVersion, Dictionary<strin
     /// 读取并校验配置中的当前密钥版本和版本化密钥，生成供运行时查找的快照。
     /// </summary>
     /// <param name="section">密钥配置节，其中 <c>ActiveVersion</c> 指定当前版本，<c>Keys</c> 以版本为键存放 Base64 编码的密钥。</param>
-    /// <param name="masterKeyConfiguration">用于读取 <c>{{ProductUpper}}_MASTER_KEY</c> 的配置源；为 null 时仅从 <c>Keys</c> 读取密钥。</param>
+    /// <param name="includeMasterKey">是否从当前配置节的 <c>MasterKey</c> 读取活动加密密钥。</param>
     /// <returns>包含当前版本及所有已配置版本的密钥集合。</returns>
     /// <exception cref="InvalidOperationException">版本缺失、无效或重复，当前版本没有对应密钥，或密钥缺失、不是有效的 Base64 或解码后不是 32 字节。</exception>
     /// <remarks>
-    /// 提供主密钥配置源时，<c>{{ProductUpper}}_MASTER_KEY</c> 必须有效，并绑定到 <c>ActiveVersion</c>；
+    /// 读取主密钥时，<c>MasterKey</c> 必须有效，并绑定到 <c>ActiveVersion</c>；
     /// 此时 <c>Keys</c> 不得再次配置同一版本。版本必须包含非空白字符，且长度不得超过 128 个字符。
     /// 加载失败时清零本次已解码的密钥缓冲区，并将异常向上传递，不返回部分结果。
     /// </remarks>
-    internal static ConfigurationKeySet Read(IConfigurationSection section, IConfiguration? masterKeyConfiguration = null)
+    internal static ConfigurationKeySet Read(IConfigurationSection section, bool includeMasterKey = false)
     {
         string? activeVersion = section["ActiveVersion"];
         if (!IsValidVersion(activeVersion))
@@ -53,9 +53,9 @@ internal sealed class ConfigurationKeySet(string activeVersion, Dictionary<strin
         Dictionary<string, byte[]> keys = [with(StringComparer.Ordinal)];
         try
         {
-            if (masterKeyConfiguration is not null)
+            if (includeMasterKey)
             {
-                keys.Add(activeVersion!, Decode(masterKeyConfiguration["{{ProductUpper}}_MASTER_KEY"], "{{ProductUpper}}_MASTER_KEY"));
+                keys.Add(activeVersion!, Decode(section["MasterKey"], $"{section.Path}:MasterKey"));
             }
 
             foreach (IConfigurationSection entry in section.GetSection("Keys").GetChildren())

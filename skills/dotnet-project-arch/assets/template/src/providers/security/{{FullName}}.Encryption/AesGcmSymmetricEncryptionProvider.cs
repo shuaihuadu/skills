@@ -1,6 +1,6 @@
 // Copyright (c) {{Company}}. All rights reserved.
 
-namespace {{FullName}}.Security;
+namespace {{FullName}}.Encryption;
 
 /// <inheritdoc />
 public sealed class AesGcmSymmetricEncryptionProvider(ISymmetricKeyManager keyManager) : ISymmetricEncryptionProvider

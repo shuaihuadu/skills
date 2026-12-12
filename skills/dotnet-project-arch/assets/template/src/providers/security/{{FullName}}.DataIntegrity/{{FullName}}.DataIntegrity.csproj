@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <InternalsVisibleTo Include="{{FullName}}" />
+    <PackageReference Include="Microsoft.Extensions.Configuration" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
+    <ProjectReference Include="../../../core/{{FullName}}.Abstractions/{{FullName}}.Abstractions.csproj" />
+    <Compile Include="../Shared/ConfigurationKeySet.cs" Link="Shared/ConfigurationKeySet.cs" />
+  </ItemGroup>
+</Project>

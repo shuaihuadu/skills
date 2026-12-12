@@ -27,9 +27,8 @@ public sealed class SamplesController(ISampleService sampleService) : ApiControl
         [FromQuery] int pageSize = Constants.PageSize,
         CancellationToken cancellationToken = default)
     {
-        PagedResult<Sample> result = await sampleService.GetPagedListAsync(keyword, status, pageNumber, pageSize, cancellationToken);
-        SampleResponse[] items = [.. result.Items.Select(SampleResponse.FromModel)];
-        return this.Ok(new PagedResponse<SampleResponse>(items, result.TotalCount, result.PageNumber, result.PageSize));
+        PagedResult<SampleResponse> result = await sampleService.GetPagedListAsync(keyword, status, pageNumber, pageSize, cancellationToken);
+        return this.Ok(new PagedResponse<SampleResponse>([.. result.Items], result.TotalCount, result.PageNumber, result.PageSize));
     }
 
     /// <summary>
@@ -43,8 +42,8 @@ public sealed class SamplesController(ISampleService sampleService) : ApiControl
         string id,
         CancellationToken cancellationToken = default)
     {
-        Sample sample = await sampleService.GetByIdAsync(id, cancellationToken);
-        return this.Ok(SampleResponse.FromModel(sample));
+        SampleResponse response = await sampleService.GetByIdAsync(id, cancellationToken);
+        return this.Ok(response);
     }
 
     /// <summary>
@@ -58,8 +57,7 @@ public sealed class SamplesController(ISampleService sampleService) : ApiControl
         [FromBody] SampleCreateRequest request,
         CancellationToken cancellationToken = default)
     {
-        Sample created = await sampleService.CreateAsync(request.Code, request.Name, request.Description, cancellationToken);
-        SampleResponse response = SampleResponse.FromModel(created);
+        SampleResponse response = await sampleService.CreateAsync(request, cancellationToken);
         return this.StatusCode(StatusCodes.Status201Created, response);
     }
 
@@ -76,8 +74,8 @@ public sealed class SamplesController(ISampleService sampleService) : ApiControl
         [FromBody] SampleUpdateRequest request,
         CancellationToken cancellationToken = default)
     {
-        Sample updated = await sampleService.UpdateAsync(id, request.Name, request.Description, request.Status, cancellationToken);
-        return this.Ok(SampleResponse.FromModel(updated));
+        SampleResponse response = await sampleService.UpdateAsync(id, request, cancellationToken);
+        return this.Ok(response);
     }
 
     /// <summary>

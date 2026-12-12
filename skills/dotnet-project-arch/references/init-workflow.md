@@ -29,12 +29,15 @@
 ├── docker/                                  # PostgreSQL / Redis / Migrator / WebApi / Nginx / Grafana 编排
 ├── src/
 │   ├── core/
-│   │   ├── <FullName>.Abstractions/         # BuildingBlocks、错误码与 Resx、Provider 契约、Core 抽象目录
-│   │   └── <FullName>/                      # 核心业务层与 <Product>BuilderExtensions 组装入口
+│   │   ├── <FullName>.Abstractions/         # BuildingBlocks、Provider 契约、领域模型、按能力归档的服务与请求/响应
+│   │   └── <FullName>/                      # 核心业务层、标准密码哈希注册与 <Product>BuilderExtensions 组装入口
 │   ├── providers/
 │   │   ├── cache/<FullName>.Cache.Redis/
 │   │   ├── queue/<FullName>.Queue.Redis/
-│   │   ├── security/<FullName>.Security/    # AES-GCM / HMAC-SHA256 / Identity V3 密码哈希
+│   │   ├── security/
+│   │   │   ├── <FullName>.Encryption/       # AES-GCM 与加密密钥管理
+│   │   │   ├── <FullName>.DataIntegrity/    # HMAC-SHA256 完整性校验
+│   │   │   └── Shared/                     # 内部密钥配置解析源码，链接到上述两个工程
 │   │   └── persistence/
 │   │       ├── <FullName>.Persistence.EntityFramework/  # DbContext、审计拦截器、[可选多租户过滤器]、Upsert、动态查询
 │   │       ├── <FullName>.Persistence.PostgreSql/       # PostgreSQL 上下文、Schema 隔离、设计时迁移
@@ -58,6 +61,7 @@
 ## 第 3 步：选择并确认输出路径
 
 架构图确认后，询问或确认目标输出目录路径（`--output`）：
+
 - 默认建议为当前工作区空目录或 `./<FullName>`。
 - 若目标目录已存在且非空，先提醒用户并确认是否更换空目录或明确同意覆盖（覆盖时才传 `--force`）。
 
@@ -78,9 +82,12 @@ python3 <skill-dir>/scripts/init_project.py \
 ```
 
 脚本会自动完成：
+
 1. 路径、文件名、命名空间、配置节、环境变量、Docker 编排、Aspire AppHost 的全套参数化替换，并生成新的 Docker Project GUID。
 2. 按 `--with-tenant` / `--no-tenant` 与 `--with-sample` / `--no-sample` 条件裁剪多租户及 `Sample` 示例文件与代码块。
 3. 全部以 UTF-8 NoBOM + LF 输出，并执行占位符残留自检。
+
+安全能力分别通过 `UseSymmetricEncryption()` / `UseDataIntegrity()` 组装，密码哈希按需调用 Core 的 `AddPasswordHashing()`。新项目配置使用 `<Product>:Security:Encryption` 和 `<Product>:Security:Integrity`；生产密钥留空，由外部部署配置提供，不生成运行密钥，也不默认加入账号、JWT、OIDC 或 RBAC 模块。启用 Sample 时，业务请求/响应随服务接口放入 `Abstractions/Core/Services/Sample/`，HTTP 专用包装留在 WebApi。
 
 ### 4.2 编译验证与自动修正闭环（强制门禁）
 
@@ -112,6 +119,7 @@ dotnet test --no-build --project tests/<FullName>.WebApi.Tests/<FullName>.WebApi
 ### 4.4 向用户交付摘要
 
 全部门禁通过后，汇报：
+
 - 输出目录、解决方案文件名、完整命名空间、多租户及示例模块状态
 - `dotnet build` 结果（0 Error）与单元测试通过数（如有中途自动修正的问题一并简述）
 - 下一步业务开发指引（Abstractions → Core Service → EF Entity/Repository → WebApi Controller）

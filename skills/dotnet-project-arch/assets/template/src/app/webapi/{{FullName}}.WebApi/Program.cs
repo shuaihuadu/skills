@@ -74,8 +74,9 @@ builder.Services.Add{{Product}}(builder.Configuration)
     .UseQueue()
     // 注册配置选择的缓存实现，默认使用 Redis；缓存注册本身不等于实现了全局限流、租约或熔断。
     .UseCache()
-    // 校验密钥配置并注册加密、完整性校验和密码哈希组件；不是登录认证或接口权限校验。
-    .UseSecurity();
+    .UseSymmetricEncryption()
+    .UseDataIntegrity();
+builder.Services.AddPasswordHashing();
 
 // 完成服务容器和 HTTP 应用的构建，后续操作负责配置请求处理管道及路由。
 WebApplication app = builder.Build();

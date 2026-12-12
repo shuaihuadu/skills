@@ -8,10 +8,10 @@ services:
     environment:
       ConnectionStrings__{{Product}}DbConnection: 'Host=postgres;Database={{ProductSnake}};Username={{ProductSnake}};Password=${{{ProductUpper}}_POSTGRES_PASSWORD:?set {{ProductUpper}}_POSTGRES_PASSWORD}'
       {{Product}}__Persistence__PostgreSql__Schema: {{ProductSnake}}
-      {{Product}}__Integrity__ActiveVersion: ${{{Product}}__Integrity__ActiveVersion:?set the active integrity key version}
-      {{Product}}__Integrity__Keys__v1: ${{{Product}}__Integrity__Keys__v1:?set the v1 integrity key}
-      {{Product}}__Encryption__ActiveVersion: ${{{Product}}__Encryption__ActiveVersion:?set the active encryption key version}
-      {{ProductUpper}}_MASTER_KEY: ${{{ProductUpper}}_MASTER_KEY:?set the active encryption key}
+      {{Product}}__Security__Integrity__ActiveVersion: ${{{Product}}__Security__Integrity__ActiveVersion:?set the active integrity key version}
+      {{Product}}__Security__Integrity__Keys__v1: ${{{Product}}__Security__Integrity__Keys__v1:?set the v1 integrity key}
+      {{Product}}__Security__Encryption__ActiveVersion: ${{{Product}}__Security__Encryption__ActiveVersion:?set the active encryption key version}
+      {{Product}}__Security__Encryption__MasterKey: ${{{Product}}__Security__Encryption__MasterKey:?set the active encryption key}
       ASPNETCORE_HTTP_PORTS: "8080"
     depends_on:
       migrator:

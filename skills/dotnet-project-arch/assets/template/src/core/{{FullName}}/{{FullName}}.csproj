@@ -4,12 +4,14 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Extensions.Configuration.Binder" />
+    <PackageReference Include="Microsoft.Extensions.Identity.Core" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../{{FullName}}.Abstractions/{{FullName}}.Abstractions.csproj" />
     <ProjectReference Include="../../providers/cache/{{FullName}}.Cache.Redis/{{FullName}}.Cache.Redis.csproj" PrivateAssets="compile" />
     <ProjectReference Include="../../providers/persistence/{{FullName}}.Persistence.PostgreSql/{{FullName}}.Persistence.PostgreSql.csproj" PrivateAssets="compile" />
     <ProjectReference Include="../../providers/queue/{{FullName}}.Queue.Redis/{{FullName}}.Queue.Redis.csproj" PrivateAssets="compile" />
-    <ProjectReference Include="../../providers/security/{{FullName}}.Security/{{FullName}}.Security.csproj" PrivateAssets="compile" />
+    <ProjectReference Include="../../providers/security/{{FullName}}.Encryption/{{FullName}}.Encryption.csproj" PrivateAssets="compile" />
+    <ProjectReference Include="../../providers/security/{{FullName}}.DataIntegrity/{{FullName}}.DataIntegrity.csproj" PrivateAssets="compile" />
   </ItemGroup>
 </Project>
