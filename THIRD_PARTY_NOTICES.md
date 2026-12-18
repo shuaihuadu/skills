@@ -4,6 +4,20 @@ THE FOLLOWING SETS FORTH ATTRIBUTION NOTICES FOR THIRD PARTY SOFTWARE THAT MAY B
 
 ---
 
+## Blender Agent Skills (MIT)
+
+The 28 `skills/blender-*` directories are vendored from EL4CTEO's
+`https://github.com/el4cteo/blender-skills`, release 2.1.1, at commit
+`164b01d081a3a45920402b527c0dddb4b02a3b14`.
+
+All 155 upstream skill files are included unchanged. Each skill directory also
+contains a copy of the upstream MIT LICENSE, Copyright (c) 2026 EL4CTEO.
+The upstream repository's installers, development tests and example projects are
+not included; the complete installable skill directories include their runtime
+scripts and shared helpers. Blender itself is not bundled.
+
+---
+
 ## **BSD 2-Clause License**
 
 The following components are licensed under BSD 2-Clause License reproduced below:

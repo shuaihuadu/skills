@@ -36,6 +36,12 @@ git submodule update --init -- skills/apple-design
 
 The upstream MIT license does not cover Apple's Human Interface Guidelines text. That material remains in the upstream dependency, not in this repository's Git tree.
 
+The 28 `blender-*` skills are included directly under `skills/`, with their scripts,
+references and MIT licenses. Start with [blender-core](./skills/blender-core/SKILL.md).
+No additional skill download or submodule initialization is needed for Blender.
+Blender itself must be available separately. The pinned source and import scope
+are recorded in [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md).
+
 # Try in Claude Code, Claude.ai, and the API
 
 ## Claude Code
