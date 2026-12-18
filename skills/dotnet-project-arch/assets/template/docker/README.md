@@ -26,10 +26,18 @@
 
 ## VS Code 与命令行
 
-在 VS Code 运行 `compose-up` 或 `compose-down` 任务。也可在本目录执行以下命令，文件顺序与 Visual Studio 一致：
+在本目录执行以下命令，文件顺序与 Visual Studio 一致；如需 VS Code 任务，可按实际工作区配置：
 
 ```sh
-docker compose -f docker-compose.yml -f docker-compose.override.yml -f webapi/docker-compose.yml -f webapi/docker-compose.override.yml -f migrator/docker-compose.yml -f infra/docker-compose.yml up -d --build
+docker compose -f docker-compose.yml -f docker-compose.override.yml -f webapi/docker-compose.yml -f webapi/docker-compose.override.yml -f migrator/docker-compose.yml -f infra/docker-compose.yml<!-- {{#IF_WORKER}} --> -f worker/docker-compose.yml -f worker/docker-compose.override.yml<!-- {{#ENDIF_WORKER}} --> up -d --build
 ```
 
 停止时将 `up -d --build` 换成 `down`，保留 PostgreSQL、Redis 和 Grafana 的数据卷。启用 Grafana 后，停止时也保留 `.env` 中的 `COMPOSE_PROFILES`，以便 Compose 一并停止该服务。
+<!-- {{#IF_WORKER}} -->
+
+## 消费 Worker
+
+Worker 使用独立 Dockerfile 和 `worker/` Compose 清单；仅等待 Redis 8.4 健康，启用 Sample 时另等待 Migrator 完成。默认本机 `32003` 端口，可用 `{{ProductUpper}}_WORKER_PORT` 覆盖。容器内端口固定为 8080，内置 `--health-check` 调用 `/health/ready`，无需安装 curl。
+
+`/health/live` 表示进程存活；`/health/ready` 表示消费者 Running，Sample 模式另检查数据库。Compose 停机宽限 30 秒须长于默认 15 秒排空时间。不要将 API 配置成等待 Worker 健康才可入队；生产者与消费者生命周期相互独立。
+<!-- {{#ENDIF_WORKER}} -->

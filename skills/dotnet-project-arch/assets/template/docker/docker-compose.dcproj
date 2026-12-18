@@ -9,7 +9,7 @@
 		<DockerComposeEnvFilePath>.env</DockerComposeEnvFilePath>
 		<DockerDevelopmentMode>Regular</DockerDevelopmentMode>
 		<DependencyAwareStart>True</DependencyAwareStart>
-		<AdditionalComposeFilePaths>webapi\docker-compose.yml;webapi\docker-compose.override.yml;migrator\docker-compose.yml;infra\docker-compose.yml</AdditionalComposeFilePaths>
+				<AdditionalComposeFilePaths>webapi\docker-compose.yml;webapi\docker-compose.override.yml;migrator\docker-compose.yml;infra\docker-compose.yml<!-- {{#IF_WORKER}} -->;worker\docker-compose.yml;worker\docker-compose.override.yml<!-- {{#ENDIF_WORKER}} --></AdditionalComposeFilePaths>
 	</PropertyGroup>
 	<ItemGroup>
 		<None Include="docker-compose.override.yml">
@@ -24,5 +24,9 @@
 			<DependentUpon>docker-compose.yml</DependentUpon>
 		</None>
 		<None Include="webapi\docker-compose.yml" />
+<!-- {{#IF_WORKER}} -->
+				<None Include="worker\docker-compose.yml" />
+				<None Include="worker\docker-compose.override.yml" />
+<!-- {{#ENDIF_WORKER}} -->
 	</ItemGroup>
 </Project>

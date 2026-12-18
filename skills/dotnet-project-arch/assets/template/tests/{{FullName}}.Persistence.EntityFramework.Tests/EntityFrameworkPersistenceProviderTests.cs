@@ -192,4 +192,141 @@ public sealed class EntityFrameworkPersistenceProviderTests
         Assert.ThrowsExactly<NotSupportedException>(RegisterPersistence);
         CollectionAssert.AreEqual(initialServices, services.ToArray());
     }
+
+    /// <summary>
+    /// 验证环境事务跨异步调用传递，回调成功后提交。
+    /// </summary>
+    [TestMethod]
+    public async Task ExecuteInTransactionAsync_WhenCallbackSucceeds_CommitsAmbientTransaction()
+    {
+        // Arrange
+        CancellationToken cancellationToken = this.TestContext.CancellationToken;
+        EntityFrameworkPersistenceProvider provider = new();
+        TransactionStatus? status = null;
+
+        // Act
+        bool result = await provider.ExecuteInTransactionAsync(async () =>
+        {
+            await Task.Yield();
+            Transaction? transaction = Transaction.Current;
+            Assert.IsNotNull(transaction);
+            Assert.AreEqual(System.Transactions.IsolationLevel.ReadCommitted, transaction.IsolationLevel);
+            transaction.TransactionCompleted += (_, args) => status = args.Transaction?.TransactionInformation.Status;
+            return true;
+        }, cancellationToken);
+
+        // Assert
+        Assert.IsTrue(result);
+        Assert.AreEqual(TransactionStatus.Committed, status);
+    }
+
+    /// <summary>
+    /// 验证嵌套调用加入外层环境事务，内层成功后外层仍可回滚。
+    /// </summary>
+    [TestMethod]
+    public async Task ExecuteInTransactionAsync_WhenOuterCallbackFails_AbortsJoinedTransaction()
+    {
+        // Arrange
+        CancellationToken cancellationToken = this.TestContext.CancellationToken;
+        EntityFrameworkPersistenceProvider provider = new();
+        TransactionStatus? status = null;
+        InvalidOperationException failure = new("Outer callback failed.");
+
+        // Act
+        InvalidOperationException actual = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => provider.ExecuteInTransactionAsync<bool>(async () =>
+        {
+            Transaction? outer = Transaction.Current;
+            Assert.IsNotNull(outer);
+            string transactionId = outer.TransactionInformation.LocalIdentifier;
+            outer.TransactionCompleted += (_, args) => status = args.Transaction?.TransactionInformation.Status;
+            await provider.ExecuteInTransactionAsync(() =>
+            {
+                Assert.AreEqual(transactionId, Transaction.Current?.TransactionInformation.LocalIdentifier);
+                return Task.FromResult(true);
+            }, cancellationToken);
+            throw failure;
+        }, cancellationToken));
+
+        // Assert
+        Assert.AreSame(failure, actual);
+        Assert.AreEqual(TransactionStatus.Aborted, status);
+    }
+
+    /// <summary>
+    /// 验证可串行化事务提交，并允许普通事务入口加入但不降低隔离级别。
+    /// </summary>
+    [TestMethod]
+    public async Task ExecuteInSerializableTransactionAsync_WithNestedOperation_PreservesIsolationAndCommits()
+    {
+        // Arrange
+        EntityFrameworkPersistenceProvider provider = new();
+        TransactionStatus? status = null;
+        CancellationToken cancellationToken = this.TestContext.CancellationToken;
+
+        // Act
+        bool result = await provider.ExecuteInSerializableTransactionAsync(async () =>
+        {
+            Transaction transaction = Transaction.Current!;
+            Assert.AreEqual(System.Transactions.IsolationLevel.Serializable, transaction.IsolationLevel);
+            transaction.TransactionCompleted += (_, args) => status = args.Transaction?.TransactionInformation.Status;
+            return await provider.ExecuteInTransactionAsync(() =>
+            {
+                Assert.AreSame(transaction, Transaction.Current);
+                return Task.FromResult(true);
+            }, cancellationToken);
+        }, cancellationToken);
+
+        // Assert
+        Assert.IsTrue(result);
+        Assert.AreEqual(TransactionStatus.Committed, status);
+    }
+
+    /// <summary>
+    /// 验证不能把低隔离级别外层事务伪装为可串行化事务。
+    /// </summary>
+    [TestMethod]
+    public async Task ExecuteInSerializableTransactionAsync_WithReadCommittedOuterTransaction_RejectsBeforeOperation()
+    {
+        // Arrange
+        EntityFrameworkPersistenceProvider provider = new();
+        bool called = false;
+        CancellationToken cancellationToken = this.TestContext.CancellationToken;
+
+        // Act
+        await provider.ExecuteInTransactionAsync(async () =>
+        {
+            await Assert.ThrowsExactlyAsync<ArgumentException>(() => provider.ExecuteInSerializableTransactionAsync(() =>
+            {
+                called = true;
+                return Task.FromResult(true);
+            }, cancellationToken));
+            return true;
+        }, cancellationToken);
+
+        // Assert
+        Assert.IsFalse(called);
+    }
+
+    /// <summary>
+    /// 验证回调结束前取消时，即使回调正常返回也不提交事务。
+    /// </summary>
+    /// <returns>表示异步测试的任务</returns>
+    [TestMethod]
+    public async Task ExecuteInTransactionAsync_WhenCancelledBeforeCompletion_AbortsTransaction()
+    {
+        using CancellationTokenSource cancellation = CancellationTokenSource.CreateLinkedTokenSource(this.TestContext.CancellationToken);
+        EntityFrameworkPersistenceProvider provider = new();
+        TransactionStatus? status = null;
+
+        await Assert.ThrowsExactlyAsync<OperationCanceledException>(() => provider.ExecuteInTransactionAsync(() =>
+        {
+            Transaction? transaction = Transaction.Current;
+            Assert.IsNotNull(transaction);
+            transaction.TransactionCompleted += (_, args) => status = args.Transaction?.TransactionInformation.Status;
+            cancellation.Cancel();
+            return Task.FromResult(true);
+        }, cancellation.Token));
+
+        Assert.AreEqual(TransactionStatus.Aborted, status);
+    }
 }

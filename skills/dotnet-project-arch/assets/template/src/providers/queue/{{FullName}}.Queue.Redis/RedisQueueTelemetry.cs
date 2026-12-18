@@ -26,10 +26,10 @@ internal static class RedisQueueTelemetry
         "{{ProductLower}}.queue.enqueued", unit: "{message}", description: "Messages written to a Redis queue.");
 
     /// <summary>
-    /// 从队列弹出的消息数（不含毒消息）。
+    /// 领取的消息数（包含重新交付，不含无法反序列化的消息）。
     /// </summary>
-    internal static readonly Counter<long> Dequeued = meter.CreateCounter<long>(
-        "{{ProductLower}}.queue.dequeued", unit: "{message}", description: "Messages popped from a Redis queue.");
+    internal static readonly Counter<long> Received = meter.CreateCounter<long>(
+        "{{ProductLower}}.queue.received", unit: "{message}", description: "Messages received from a Redis stream, including redeliveries.");
 
     /// <summary>
     /// 无法反序列化的消息数。持续增长通常意味着生产者和消费者的消息结构不一致。
@@ -37,9 +37,4 @@ internal static class RedisQueueTelemetry
     internal static readonly Counter<long> Poisoned = meter.CreateCounter<long>(
         "{{ProductLower}}.queue.poisoned", unit: "{message}", description: "Messages that could not be deserialized.");
 
-    /// <summary>
-    /// 成功移入死信列表的毒消息数。与 Poisoned 的差值就是因死信写入失败而丢失的消息数。
-    /// </summary>
-    internal static readonly Counter<long> DeadLettered = meter.CreateCounter<long>(
-        "{{ProductLower}}.queue.dead_lettered", unit: "{message}", description: "Poison messages moved to the dead-letter list.");
 }

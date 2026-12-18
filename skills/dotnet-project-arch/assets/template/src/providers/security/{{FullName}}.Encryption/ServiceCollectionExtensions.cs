@@ -1,3 +1,5 @@
+// Copyright (c) {{Company}}. All rights reserved.
+
 namespace {{FullName}}.Encryption;
 
 internal static class ServiceCollectionExtensions
@@ -7,8 +9,8 @@ internal static class ServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(configuration);
 
-        ISymmetricKeyManager keys = new ConfigurationSymmetricKeyManager(configuration);
-        services.AddSingleton(keys);
+        ISymmetricKeyManager encryptionKeys = new ConfigurationSymmetricKeyManager(configuration);
+        services.AddSingleton(encryptionKeys);
         services.AddSingleton<ISymmetricEncryptionProvider, AesGcmSymmetricEncryptionProvider>();
         return services;
     }

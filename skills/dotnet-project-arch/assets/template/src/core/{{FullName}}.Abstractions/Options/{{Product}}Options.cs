@@ -22,12 +22,6 @@ public sealed class {{Product}}Options
     /// </summary>
     public QueueProviderType QueueProvider { get; set; } = QueueProviderType.Default;
 
-    /// <summary>获取或设置对称加密提供程序。</summary>
-    public SymmetricEncryptionProviderType SymmetricEncryptionProvider { get; set; } = SymmetricEncryptionProviderType.Default;
-
-    /// <summary>获取或设置数据完整性提供程序。</summary>
-    public DataIntegrityProviderType DataIntegrityProvider { get; set; } = DataIntegrityProviderType.Default;
-
     /// <summary>
     /// 获取或设置持久化提供程序的类型。
     /// </summary>
@@ -37,4 +31,14 @@ public sealed class {{Product}}Options
     /// 获取或设置文件存储提供程序的类型。
     /// </summary>
     public FileStorageProviderType FileStorageProvider { get; set; } = FileStorageProviderType.Local;
+
+    /// <summary>
+    /// 获取或设置对称加密提供程序的类型。
+    /// </summary>
+    public SymmetricEncryptionProviderType SymmetricEncryptionProvider { get; set; } = SymmetricEncryptionProviderType.Default;
+
+    /// <summary>
+    /// 获取或设置数据完整性提供程序的类型。
+    /// </summary>
+    public DataIntegrityProviderType DataIntegrityProvider { get; set; } = DataIntegrityProviderType.Default;
 }

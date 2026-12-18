@@ -21,6 +21,30 @@ public sealed class RedisCacheProvider(
     }
 
     /// <inheritdoc />
+    public async Task<TValue?> ConsumeAsync<TKey, TValue>(TKey key, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        RedisKey redisKey = CreateRedisKey(key);
+        RedisValue value = await connection.GetDatabase(options.Value.Database).StringGetDeleteAsync(redisKey)
+            .WaitAsync(cancellationToken).ConfigureAwait(false);
+
+        return value.IsNull ? default : JsonSerializer.Deserialize<TValue>(value.ToString());
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> TryAddAsync<TKey, TValue>(TKey key, TValue value, TimeSpan expiration, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        ArgumentNullException.ThrowIfNull(value);
+        ArgumentOutOfRangeException.ThrowIfLessThan(expiration, TimeSpan.FromMilliseconds(1));
+        RedisKey redisKey = CreateRedisKey(key);
+        byte[] payload = JsonSerializer.SerializeToUtf8Bytes(value);
+
+        return await connection.GetDatabase(options.Value.Database).StringSetAsync(redisKey, payload, expiry: new Expiration(expiration), when: When.NotExists)
+            .WaitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
     public async Task SetAsync<TKey, TValue>(TKey key, TValue value, TimeSpan? expiration = default, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();

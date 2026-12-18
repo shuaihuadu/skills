@@ -18,6 +18,9 @@
   <ItemGroup>
     <ProjectReference Include="../../webapi/{{FullName}}.WebApi/{{FullName}}.WebApi.csproj" />
     <ProjectReference Include="../../../providers/persistence/{{FullName}}.Migrator/{{FullName}}.Migrator.csproj" />
+  <!-- {{#IF_WORKER}} -->
+    <ProjectReference Include="../../worker/{{FullName}}.QueueConsumer.Worker/{{FullName}}.QueueConsumer.Worker.csproj" />
+  <!-- {{#ENDIF_WORKER}} -->
   </ItemGroup>
 
   <ItemGroup>

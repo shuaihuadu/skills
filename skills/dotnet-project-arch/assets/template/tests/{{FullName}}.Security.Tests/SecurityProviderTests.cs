@@ -11,6 +11,8 @@ public sealed class SecurityProviderTests
     private const string HistoricalEncryptionKey = "{{Product}}:Security:Encryption:Keys:v1";
     private const string IntegrityVersion = "{{Product}}:Security:Integrity:ActiveVersion";
     private const string IntegrityKey = "{{Product}}:Security:Integrity:Keys:h1";
+    private const string EncryptionProvider = "{{Product}}:Providers:SymmetricEncryptionProvider";
+    private const string IntegrityProvider = "{{Product}}:Providers:DataIntegrityProvider";
 
     /// <summary>
     /// 验证 v1 密文布局、随机 nonce 和跨版本解密。
@@ -99,7 +101,10 @@ public sealed class SecurityProviderTests
     [DataRow(EncryptionVersion, null, EncryptionVersion)]
     [DataRow(HistoricalEncryptionKey, "test-duplicate-secret!", "{{Product}}:Security:Encryption:Keys")]
     [DataRow(IntegrityKey, "test-invalid-integrity-secret!", "{{Product}}:Security:Integrity:Keys")]
-    public void UseProvider_WhenKeyConfigurationIsInvalid_RejectsRegistration(string key, string? value, string diagnostic)
+    [DataRow(IntegrityKey, null, "{{Product}}:Security:Integrity:Keys")]
+    [DataRow(IntegrityKey, "dGVzdA==", "{{Product}}:Security:Integrity:Keys")]
+    [DataRow(IntegrityVersion, null, IntegrityVersion)]
+    public void UseCryptography_WhenKeyConfigurationIsInvalid_RejectsRegistration(string key, string? value, string diagnostic)
     {
         // Arrange
         IConfiguration configuration = CreateConfiguration();
@@ -107,19 +112,12 @@ public sealed class SecurityProviderTests
         ServiceCollection services = new();
         {{Product}}Builder builder = services.Add{{Product}}(configuration);
         ServiceDescriptor[] initialServices = [.. services];
+        Action register = key.StartsWith("{{Product}}:Security:Encryption:", StringComparison.Ordinal)
+            ? () => builder.UseSymmetricEncryption()
+            : () => builder.UseDataIntegrity();
 
         // Act
-        InvalidOperationException exception = Assert.ThrowsExactly<InvalidOperationException>(() =>
-        {
-            if (key == IntegrityKey)
-            {
-                builder.UseDataIntegrity();
-            }
-            else
-            {
-                builder.UseSymmetricEncryption();
-            }
-        });
+        InvalidOperationException exception = Assert.ThrowsExactly<InvalidOperationException>(register);
 
         // Assert
         StringAssert.Contains(exception.Message, diagnostic);
@@ -190,63 +188,87 @@ public sealed class SecurityProviderTests
         Assert.AreEqual(PasswordVerificationResult.SuccessRehashNeeded, hasher.VerifyHashedPassword(user, previousHasher.HashPassword(user, "test-password"), "test-password"));
     }
 
-    /// <summary>验证只配置加密时不读取完整性密钥。</summary>
+    /// <summary>
+    /// 验证缺省或显式选择只注册自身能力，不读取另一能力的无效配置。
+    /// </summary>
+    /// <param name="encryption">是否注册对称加密。</param>
+    /// <param name="selection">提供程序选择项，空值表示未指定。</param>
     [TestMethod]
-    public void UseSymmetricEncryption_WhenIntegrityMissing_RegistersOnlyEncryption()
+    [DataRow(true, null)]
+    [DataRow(true, "Default")]
+    [DataRow(true, "AesGcm")]
+    [DataRow(false, null)]
+    [DataRow(false, "Default")]
+    [DataRow(false, "HmacSha256")]
+    public void UseCryptography_WhenSelected_RegistersOnlyRequestedCapability(bool encryption, string? selection)
     {
+        // Arrange
         IConfiguration configuration = CreateConfiguration();
-        configuration[IntegrityVersion] = null;
-        configuration[IntegrityKey] = null;
+        configuration[encryption ? EncryptionProvider : IntegrityProvider] = selection;
+        configuration[encryption ? IntegrityProvider : EncryptionProvider] = "unsupported-unused-provider";
+        configuration[encryption ? IntegrityVersion : EncryptionVersion] = null;
+        configuration[encryption ? IntegrityKey : MasterKey] = "invalid-unused-secret";
         ServiceCollection services = new();
-        services.Add{{Product}}(configuration).UseSymmetricEncryption();
+        {{Product}}Builder builder = services.Add{{Product}}(configuration);
+
+        // Act
+        {{Product}}Builder result = encryption ? builder.UseSymmetricEncryption() : builder.UseDataIntegrity();
         using ServiceProvider provider = services.BuildServiceProvider();
 
-        Assert.IsNotNull(provider.GetRequiredService<ISymmetricEncryptionProvider>());
-        Assert.IsNull(provider.GetService<IDataIntegrityProvider>());
-    }
-
-    /// <summary>验证只配置完整性时不读取加密密钥。</summary>
-    [TestMethod]
-    public void UseDataIntegrity_WhenEncryptionMissing_RegistersOnlyIntegrity()
-    {
-        IConfiguration configuration = CreateConfiguration();
-        configuration[EncryptionVersion] = null;
-        configuration[MasterKey] = null;
-        ServiceCollection services = new();
-        services.Add{{Product}}(configuration).UseDataIntegrity();
-        using ServiceProvider provider = services.BuildServiceProvider();
-
-        Assert.IsNotNull(provider.GetRequiredService<IDataIntegrityProvider>());
-        Assert.IsNull(provider.GetService<ISymmetricEncryptionProvider>());
-    }
-
-    /// <summary>验证不支持的选择项在读取密钥或改变注册前被拒绝。</summary>
-    /// <param name="encryption">是否选择加密能力。</param>
-    [TestMethod]
-    [DataRow(true)]
-    [DataRow(false)]
-    public void UseProvider_WhenSelectionUnsupported_RejectsRegistration(bool encryption)
-    {
-        string option = encryption ? "SymmetricEncryptionProvider" : "DataIntegrityProvider";
-        IConfiguration configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        // Assert
+        Assert.AreSame(builder, result);
+        Assert.IsNull(provider.GetService<IPasswordHasher<object>>());
+        if (encryption)
         {
-            [$"{{Product}}:Providers:{option}"] = "999",
-        }).Build();
+            ISymmetricEncryptionProvider cipher = provider.GetRequiredService<ISymmetricEncryptionProvider>();
+            Assert.IsInstanceOfType<AesGcmSymmetricEncryptionProvider>(cipher);
+            Assert.AreSame(cipher, provider.GetRequiredService<ISymmetricEncryptionProvider>());
+            Assert.IsNull(provider.GetService<IDataIntegrityProvider>());
+            EncryptedPayload payload = cipher.Encrypt("test-secret"u8, "test-context"u8);
+            CollectionAssert.AreEqual("test-secret"u8.ToArray(), cipher.Decrypt(payload.Ciphertext, payload.KeyVersion, "test-context"u8));
+        }
+        else
+        {
+            IDataIntegrityProvider integrity = provider.GetRequiredService<IDataIntegrityProvider>();
+            Assert.IsInstanceOfType<HmacSha256IntegrityProvider>(integrity);
+            Assert.AreSame(integrity, provider.GetRequiredService<IDataIntegrityProvider>());
+            Assert.IsNull(provider.GetService<ISymmetricEncryptionProvider>());
+            Assert.IsNull(provider.GetService<ISymmetricKeyManager>());
+            byte[] signature = integrity.Sign("test-message"u8, integrity.ActiveVersion);
+            Assert.IsTrue(integrity.Verify("test-message"u8, integrity.ActiveVersion, signature));
+        }
+    }
+
+    /// <summary>
+    /// 验证未知名称和未实现的数值选择会在添加任何能力组件前被拒绝。
+    /// </summary>
+    /// <param name="encryption">是否注册对称加密。</param>
+    /// <param name="selection">无效的提供程序选择项。</param>
+    /// <param name="exceptionType">应抛出的异常类型。</param>
+    [TestMethod]
+    [DataRow(true, "Unknown", typeof(InvalidOperationException))]
+    [DataRow(true, "HmacSha256", typeof(InvalidOperationException))]
+    [DataRow(true, "99", typeof(NotSupportedException))]
+    [DataRow(true, "-1", typeof(NotSupportedException))]
+    [DataRow(false, "Unknown", typeof(InvalidOperationException))]
+    [DataRow(false, "AesGcm", typeof(InvalidOperationException))]
+    [DataRow(false, "99", typeof(NotSupportedException))]
+    [DataRow(false, "-1", typeof(NotSupportedException))]
+    public void UseCryptography_WhenSelectionIsUnsupported_RejectsRegistration(bool encryption, string selection, Type exceptionType)
+    {
+        // Arrange
+        IConfiguration configuration = CreateConfiguration();
+        configuration[encryption ? EncryptionProvider : IntegrityProvider] = selection;
         ServiceCollection services = new();
         {{Product}}Builder builder = services.Add{{Product}}(configuration);
         ServiceDescriptor[] initialServices = [.. services];
+        Action register = encryption ? () => builder.UseSymmetricEncryption() : () => builder.UseDataIntegrity();
 
-        Assert.ThrowsExactly<NotSupportedException>(() =>
-        {
-            if (encryption)
-            {
-                builder.UseSymmetricEncryption();
-            }
-            else
-            {
-                builder.UseDataIntegrity();
-            }
-        });
+        // Act
+        Exception exception = Assert.Throws<Exception>(register, "Unsupported selection must fail.");
+
+        // Assert
+        Assert.AreEqual(exceptionType, exception.GetType());
         CollectionAssert.AreEqual(initialServices, services.ToArray());
     }
 

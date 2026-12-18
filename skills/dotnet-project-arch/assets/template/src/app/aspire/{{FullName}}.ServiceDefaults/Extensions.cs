@@ -57,6 +57,9 @@ public static class Extensions
             .WithMetrics(metrics =>
             {
                 metrics.AddAspNetCoreInstrumentation()
+// {{#IF_WORKER}}
+                    .AddMeter("{{FullName}}.QueueConsumer", "{{FullName}}.Queue.Redis")
+// {{#ENDIF_WORKER}}
                     .AddHttpClientInstrumentation()
                     .AddRuntimeInstrumentation();
             })

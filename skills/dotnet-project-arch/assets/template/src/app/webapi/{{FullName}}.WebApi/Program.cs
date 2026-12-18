@@ -77,6 +77,9 @@ builder.Services.Add{{Product}}(builder.Configuration)
     .UseSymmetricEncryption()
     .UseDataIntegrity();
 builder.Services.AddPasswordHashing();
+// {{#IF_WORKER}}
+builder.Services.AddHostedService<QueueProviderHostedService>();
+// {{#ENDIF_WORKER}}
 
 // 完成服务容器和 HTTP 应用的构建，后续操作负责配置请求处理管道及路由。
 WebApplication app = builder.Build();

@@ -1,0 +1,29 @@
+services:
+  worker:
+    build:
+      context: ..
+      dockerfile: src/app/worker/{{FullName}}.QueueConsumer.Worker/Dockerfile
+    networks:
+      - {{ProductLower}}-network
+    environment:
+      ASPNETCORE_HTTP_PORTS: "8080"
+      {{Product}}__Queue__Redis__ConnectionString: redis:6379
+<!-- {{#IF_SAMPLE}} -->
+      ConnectionStrings__{{Product}}DbConnection: 'Host=postgres;Database={{ProductSnake}};Username={{ProductSnake}};Password=${{{ProductUpper}}_POSTGRES_PASSWORD:?set {{ProductUpper}}_POSTGRES_PASSWORD}'
+      {{Product}}__Persistence__PostgreSql__Schema: {{ProductSnake}}
+<!-- {{#ENDIF_SAMPLE}} -->
+    depends_on:
+      redis:
+        condition: service_healthy
+<!-- {{#IF_SAMPLE}} -->
+      migrator:
+        condition: service_completed_successfully
+<!-- {{#ENDIF_SAMPLE}} -->
+    stop_grace_period: 30s
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "dotnet", "{{FullName}}.QueueConsumer.Worker.dll", "--health-check"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 15s

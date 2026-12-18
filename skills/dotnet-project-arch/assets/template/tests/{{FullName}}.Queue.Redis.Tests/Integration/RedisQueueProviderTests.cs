@@ -11,8 +11,9 @@ namespace {{FullName}}.Queue.Redis.Tests.Integration;
 [TestCategory("Integration")]
 public sealed class RedisQueueProviderTests
 {
-    private static readonly RedisContainer _redis = new RedisBuilder("redis:7.4-alpine").Build();
+    private static readonly RedisContainer _redis = new RedisBuilder("redis:8.4-alpine").Build();
     private static readonly IOptions<RedisQueueOptions> _options = Options.Create(new RedisQueueOptions());
+    private static readonly TimeSpan leaseDuration = TimeSpan.FromMinutes(2);
 
     /// <summary>
     /// 启动队列测试专用的 Redis。
@@ -34,7 +35,7 @@ public sealed class RedisQueueProviderTests
     /// </summary>
     /// <returns>表示测试操作的任务。</returns>
     [TestMethod]
-    public async Task Dequeue_WhenDefaultQueueHasItems_PreservesFifoAndDistinguishesEmptyAsync()
+    public async Task Receive_WhenDefaultQueueHasItems_PreservesFifoAndRequiresConfirmationAsync()
     {
         // Arrange
         using ConnectionMultiplexer connection = await ConnectAsync();
@@ -44,26 +45,32 @@ public sealed class RedisQueueProviderTests
         await queue.EnqueueBatchAsync([20, 30, 0]);
 
         // Act
-        int count = queue.GetQueueCount();
-        int peek = await queue.PeekAsync();
-        int first = await queue.DequeueAsync();
-        IReadOnlyCollection<int> batch = await queue.DequeueBatchAsync(2);
-        bool hasZero = queue.TryDequeue(out int zero);
-        bool hasAnother = queue.TryDequeue(out _);
+        QueueDelivery<int>? first = await queue.ReceiveAsync(leaseDuration, TimeSpan.Zero);
+        IReadOnlyCollection<QueueDelivery<int>> batch = await queue.ReceiveBatchAsync(new QueueReceiveRequest
+        {
+            MaxBatchSize = 2,
+            LeaseDuration = leaseDuration,
+            WaitTimeout = TimeSpan.Zero
+        });
+        QueueDelivery<int>? zero = await queue.ReceiveAsync(leaseDuration, TimeSpan.Zero);
+        QueueDelivery<int>? another = await queue.ReceiveAsync(leaseDuration, TimeSpan.Zero);
 
         // Assert
-        Assert.AreEqual(4, count);
-        Assert.AreEqual(10, peek);
-        Assert.AreEqual(10, first);
-        CollectionAssert.AreEqual(new[] { 20, 30 }, batch.ToArray());
-        Assert.IsTrue(hasZero);
-        Assert.AreEqual(0, zero);
-        Assert.IsFalse(hasAnother);
-        Assert.AreEqual(0, queue.GetQueueCount());
+        Assert.IsNotNull(first);
+        Assert.IsNotNull(zero);
+        Assert.AreEqual(10, first.Item);
+        CollectionAssert.AreEqual(new[] { 20, 30 }, batch.Select(delivery => delivery.Item).ToArray());
+        Assert.AreEqual(0, zero.Item);
+        Assert.IsNull(another);
+        string[] receipts = [first.Receipt, .. batch.Select(delivery => delivery.Receipt), zero.Receipt];
+        IReadOnlyCollection<string> completed = await queue.CompleteBatchAsync(receipts);
+        CollectionAssert.AreEquivalent(receipts, completed.ToArray());
+        Assert.IsFalse(await queue.CompleteAsync(first.Receipt));
+        Assert.IsNull(await queue.ReceiveAsync(leaseDuration, TimeSpan.Zero));
     }
 
     /// <summary>
-    /// 验证一个连接可读取和清空另一连接写入的队列，且不同名称和消息类型互不影响。
+    /// 验证一个连接可领取和确认另一连接写入的队列，且不同名称和消息类型互不影响。
     /// </summary>
     /// <returns>表示测试操作的任务。</returns>
     [TestMethod]
@@ -76,31 +83,35 @@ public sealed class RedisQueueProviderTests
         await using RedisQueueProvider<string> reader = new(readerConnection, _options, NullLogger<RedisQueueProvider<string>>.Instance);
         await using RedisQueueProvider<int> otherType = new(readerConnection, _options, NullLogger<RedisQueueProvider<int>>.Instance);
         await Task.WhenAll(writer.StartAsync(), reader.StartAsync(), otherType.StartAsync());
-        string drainedName = Guid.NewGuid().ToString();
-        string clearedName = Guid.NewGuid().ToString();
-        string emptyName = Guid.NewGuid().ToString();
+        string drainedName = Guid.NewBusinessId();
+        string otherName = Guid.NewBusinessId();
+        string emptyName = Guid.NewBusinessId();
         await writer.EnqueueBatchAsync(["first", "second"], drainedName);
-        await writer.EnqueueAsync("clear", clearedName);
+        await writer.EnqueueAsync("other", otherName);
         await writer.EnqueueBatchAsync([], emptyName);
-        await otherType.EnqueueAsync(42, clearedName);
+        await otherType.EnqueueAsync(42, otherName);
 
         // Act
-        int countBeforeDequeue = reader.GetQueueCount(drainedName);
-        string? first = await reader.DequeueAsync(drainedName);
-        int countBeforeClear = writer.GetQueueCount(clearedName);
-        await reader.ClearAsync(clearedName);
-        IReadOnlyCollection<string> remaining = await reader.DequeueBatchAsync(10, drainedName);
-        int otherTypeItem = await otherType.DequeueAsync(clearedName);
+        QueueDelivery<string>? first = await reader.ReceiveAsync(leaseDuration, TimeSpan.Zero, drainedName);
+        QueueDelivery<string>? second = await writer.ReceiveAsync(leaseDuration, TimeSpan.Zero, drainedName);
+        QueueDelivery<string>? other = await reader.ReceiveAsync(leaseDuration, TimeSpan.Zero, otherName);
+        QueueDelivery<int>? otherTypeItem = await otherType.ReceiveAsync(leaseDuration, TimeSpan.Zero, otherName);
 
         // Assert
-        Assert.AreEqual(2, countBeforeDequeue);
-        Assert.AreEqual("first", first);
-        Assert.AreEqual(1, countBeforeClear);
-        CollectionAssert.AreEqual(new[] { "second" }, remaining.ToArray());
-        Assert.AreEqual(0, writer.GetQueueCount(drainedName));
-        Assert.AreEqual(0, writer.GetQueueCount(clearedName));
-        Assert.AreEqual(0, reader.GetQueueCount(emptyName));
-        Assert.AreEqual(42, otherTypeItem);
+        Assert.IsNotNull(first);
+        Assert.IsNotNull(second);
+        Assert.IsNotNull(other);
+        Assert.IsNotNull(otherTypeItem);
+        Assert.AreEqual("first", first.Item);
+        Assert.AreEqual("second", second.Item);
+        Assert.AreEqual("other", other.Item);
+        Assert.AreEqual(42, otherTypeItem.Item);
+        Assert.IsTrue(await writer.CompleteAsync(first.Receipt, drainedName));
+        Assert.IsTrue(await reader.CompleteAsync(second.Receipt, drainedName));
+        Assert.IsTrue(await writer.CompleteAsync(other.Receipt, otherName));
+        Assert.IsTrue(await otherType.CompleteAsync(otherTypeItem.Receipt, otherName));
+        Assert.IsNull(await reader.ReceiveAsync(leaseDuration, TimeSpan.Zero, emptyName));
+        Assert.IsNull(await writer.ReceiveAsync(leaseDuration, TimeSpan.Zero, drainedName));
     }
 
     /// <summary>
@@ -108,7 +119,7 @@ public sealed class RedisQueueProviderTests
     /// </summary>
     /// <returns>表示测试操作的任务。</returns>
     [TestMethod]
-    public async Task DequeueBatch_WhenConsumersCompete_ReturnsEachItemOnceAsync()
+    public async Task ReceiveBatch_WhenConsumersCompete_ReturnsEachItemOnceUntilLeaseExpiresAsync()
     {
         // Arrange
         using ConnectionMultiplexer firstConnection = await ConnectAsync();
@@ -116,16 +127,20 @@ public sealed class RedisQueueProviderTests
         await using RedisQueueProvider<int> first = new(firstConnection, _options, NullLogger<RedisQueueProvider<int>>.Instance);
         await using RedisQueueProvider<int> second = new(secondConnection, _options, NullLogger<RedisQueueProvider<int>>.Instance);
         await Task.WhenAll(first.StartAsync(), second.StartAsync());
-        string name = Guid.NewGuid().ToString();
+        string name = Guid.NewBusinessId();
         int[] expected = Enumerable.Range(1, 100).ToArray();
         await first.EnqueueBatchAsync(expected, name);
 
         // Act
-        IReadOnlyCollection<int>[] batches = await Task.WhenAll(first.DequeueBatchAsync(50, name), second.DequeueBatchAsync(50, name));
+        QueueReceiveRequest request = new() { MaxBatchSize = 50, LeaseDuration = leaseDuration, WaitTimeout = TimeSpan.Zero };
+        IReadOnlyCollection<QueueDelivery<int>>[] batches = await Task.WhenAll(first.ReceiveBatchAsync(request, name), second.ReceiveBatchAsync(request, name));
 
         // Assert
-        CollectionAssert.AreEquivalent(expected, batches.SelectMany(batch => batch).ToArray());
-        Assert.AreEqual(0, first.GetQueueCount(name));
+        QueueDelivery<int>[] deliveries = batches.SelectMany(batch => batch).ToArray();
+        CollectionAssert.AreEquivalent(expected, deliveries.Select(delivery => delivery.Item).ToArray());
+        Assert.IsNull(await second.ReceiveAsync(leaseDuration, TimeSpan.Zero, name));
+        IReadOnlyCollection<string> completed = await first.CompleteBatchAsync(deliveries.Select(delivery => delivery.Receipt).ToArray(), name);
+        Assert.HasCount(expected.Length, completed);
     }
 
     /// <summary>
@@ -133,25 +148,25 @@ public sealed class RedisQueueProviderTests
     /// </summary>
     /// <returns>表示测试操作的任务。</returns>
     [TestMethod]
-    public async Task BlockingDequeue_WhenItemArrivesWhileWaiting_TakesItemAsync()
+    public async Task Receive_WhenItemArrivesWhileWaiting_DeliversItemAsync()
     {
         // Arrange
         using ConnectionMultiplexer connection = await ConnectAsync();
         await using RedisQueueProvider<string> queue = new(connection, _options, NullLogger<RedisQueueProvider<string>>.Instance);
         await queue.StartAsync();
-        string name = Guid.NewGuid().ToString();
+        string name = Guid.NewBusinessId();
 
         // Act
-        Task<string?> waiting = queue.BlockingDequeueAsync(name, TimeSpan.FromSeconds(5));
-        await Task.Delay(TimeSpan.FromMilliseconds(150));
+        Task<QueueDelivery<string>?> waiting = queue.ReceiveAsync(leaseDuration, TimeSpan.FromSeconds(5), name);
         bool finishedBeforeEnqueue = waiting.IsCompleted;
         await queue.EnqueueAsync("ready", name);
-        string? item = await waiting;
+        QueueDelivery<string>? delivery = await waiting;
 
         // Assert
         Assert.IsFalse(finishedBeforeEnqueue);
-        Assert.AreEqual("ready", item);
-        Assert.AreEqual(0, queue.GetQueueCount(name));
+        Assert.IsNotNull(delivery);
+        Assert.AreEqual("ready", delivery.Item);
+        Assert.IsTrue(await queue.CompleteAsync(delivery.Receipt, name));
     }
 
     /// <summary>
@@ -159,32 +174,33 @@ public sealed class RedisQueueProviderTests
     /// </summary>
     /// <returns>表示测试操作的任务。</returns>
     [TestMethod]
-    public async Task BlockingDequeue_WhenCancelledOrTimedOut_ReturnsDefaultAsync()
+    public async Task Receive_WhenCancelledOrTimedOut_DoesNotConsumeItemsAsync()
     {
         // Arrange
         using ConnectionMultiplexer connection = await ConnectAsync();
         await using RedisQueueProvider<string> queue = new(connection, _options, NullLogger<RedisQueueProvider<string>>.Instance);
         await queue.StartAsync();
-        string name = Guid.NewGuid().ToString();
+        string name = Guid.NewBusinessId();
         using CancellationTokenSource cancellation = new();
         TimeSpan timeout = TimeSpan.FromMilliseconds(250);
 
         // Act
-        Task<string?> waiting = queue.BlockingDequeueAsync(name, TimeSpan.FromSeconds(10), cancellation.Token);
+        Task<QueueDelivery<string>?> waiting = queue.ReceiveAsync(leaseDuration, TimeSpan.FromSeconds(10), name, cancellation.Token);
         cancellation.Cancel();
-        string? cancelled = await waiting.WaitAsync(TimeSpan.FromSeconds(5));
+        await Assert.ThrowsAsync<OperationCanceledException>(() => waiting.WaitAsync(TimeSpan.FromSeconds(5)));
         Stopwatch elapsed = Stopwatch.StartNew();
-        string? timedOut = await queue.BlockingDequeueAsync(name, timeout);
+        QueueDelivery<string>? timedOut = await queue.ReceiveAsync(leaseDuration, timeout, name);
         elapsed.Stop();
         await queue.EnqueueAsync("unread", name);
-        string? preCancelled = await queue.BlockingDequeueAsync(name, cancellationToken: cancellation.Token);
+        await Assert.ThrowsAsync<OperationCanceledException>(() => queue.ReceiveAsync(leaseDuration, TimeSpan.Zero, name, cancellation.Token));
 
         // Assert
-        Assert.IsNull(cancelled);
         Assert.IsNull(timedOut);
-        Assert.IsNull(preCancelled);
         Assert.IsGreaterThanOrEqualTo(timeout - TimeSpan.FromMilliseconds(25), elapsed.Elapsed);
-        Assert.AreEqual("unread", await queue.DequeueAsync(name));
+        QueueDelivery<string>? unread = await queue.ReceiveAsync(leaseDuration, TimeSpan.Zero, name);
+        Assert.IsNotNull(unread);
+        Assert.AreEqual("unread", unread.Item);
+        Assert.IsTrue(await queue.CompleteAsync(unread.Receipt, name));
     }
 
     /// <summary>
@@ -206,23 +222,28 @@ public sealed class RedisQueueProviderTests
         IQueueProvider<string> first = services.GetRequiredService<IQueueProvider<string>>();
         IQueueProvider<int> second = services.GetRequiredService<IQueueProvider<int>>();
         await Task.WhenAll(first.StartAsync(), second.StartAsync());
-        string name = Guid.NewGuid().ToString();
+        string name = Guid.NewBusinessId();
 
         // Act
         await first.StopAsync();
         await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => first.EnqueueAsync("stopped", name));
         await first.StartAsync();
         await first.EnqueueAsync("restarted", name);
-        string? restarted = await first.DequeueAsync(name);
+        QueueDelivery<string>? restarted = await first.ReceiveAsync(leaseDuration, TimeSpan.Zero, name);
+        Assert.IsNotNull(restarted);
+        Assert.IsTrue(await first.CompleteAsync(restarted.Receipt, name));
         await ((IAsyncDisposable)first).DisposeAsync();
         await second.EnqueueAsync(42, name);
 
         // Assert
         Assert.AreSame(first, services.GetRequiredService<IQueueProvider<string>>());
         Assert.IsNull(services.GetService<IConnectionMultiplexer>());
-        Assert.AreEqual("restarted", restarted);
+        Assert.AreEqual("restarted", restarted.Item);
         await Assert.ThrowsExactlyAsync<ObjectDisposedException>(() => first.StartAsync());
-        Assert.AreEqual(42, await second.DequeueAsync(name));
+        QueueDelivery<int>? secondDelivery = await second.ReceiveAsync(leaseDuration, TimeSpan.Zero, name);
+        Assert.IsNotNull(secondDelivery);
+        Assert.AreEqual(42, secondDelivery.Item);
+        Assert.IsTrue(await second.CompleteAsync(secondDelivery.Receipt, name));
     }
 
     private static Task<ConnectionMultiplexer> ConnectAsync() => ConnectionMultiplexer.ConnectAsync(_redis.GetConnectionString());

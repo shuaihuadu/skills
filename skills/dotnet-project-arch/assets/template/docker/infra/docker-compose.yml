@@ -16,7 +16,7 @@ services:
       retries: 12
 
   redis:
-    image: redis:8-alpine
+    image: redis:8.4-alpine
     networks:
       - {{ProductLower}}-network
     command: ["redis-server", "--appendonly", "yes"]

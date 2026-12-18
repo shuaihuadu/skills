@@ -1,3 +1,5 @@
+// Copyright (c) {{Company}}. All rights reserved.
+
 namespace {{FullName}}.DataIntegrity;
 
 internal static class ServiceCollectionExtensions

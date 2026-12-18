@@ -3,28 +3,12 @@
 namespace {{FullName}}.Queue.Redis;
 
 /// <summary>
-/// 基于 Redis List 的队列提供程序（至多一次投递）。
+/// 基于 Redis Streams 的至少一次交付队列提供程序。
 /// </summary>
 /// <remarks>
-/// <para>
-/// <strong>键布局：</strong>键前缀由 <typeparamref name="T"/> 的类型标识哈希生成；队列操作只访问单个键。
-/// </para>
-/// <list type="bullet">
-/// <item><description><c>items:{队列名}</c>：消息列表（List）。</description></item>
-/// <item><description><c>dead:{队列名}</c>：死信列表，保存无法反序列化的消息（最多保留 1000 条）。</description></item>
-/// <item><description><c>signal</c>：Pub/Sub 频道，入队后通知阻塞中的消费者。</description></item>
-/// </list>
-/// <para>
-/// <strong>Redis 版本：</strong>批量出队使用 <c>LPOP key count</c>，需要 Redis 6.2+，启动时会检查。
-/// </para>
-/// <para>
-/// <strong>投递语义：</strong>消息被 LPOP 之后只存在于消费者内存中，消费者崩溃会丢失消息（至多一次）。
-/// 需要至少一次投递时，应改用 LMOVE + processing 列表或 Redis Streams。
-/// </para>
-/// <para>
-/// <strong>阻塞出队：</strong>不使用 BLPOP（会阻塞共享的连接复用器）。入队后发布 Pub/Sub 通知唤醒消费者，
-/// 另有 1 秒间隔的兜底轮询，以处理通知丢失或未发布的情况。
-/// </para>
+/// 同类型队列使用同一 Redis 哈希槽，交付凭据由 Redis 自动到期，修改通过原生条件事务保护。
+/// 每个队列使用一个共享竞争消费组；确认或转移成功后清理源消息，不裁剪未完成消息。
+/// Pub/Sub 只用于唤醒等待者，通知丢失时由轮询兜底。业务处理仍需幂等。
 /// </remarks>
 /// <typeparam name="T">队列中存储的数据类型。</typeparam>
 public class RedisQueueProvider<T>(
@@ -37,17 +21,12 @@ public class RedisQueueProvider<T>(
     private const int Started = 1;
     private const int Disposed = 2;
 
-    // 单次 Redis 往返处理的最大条数，避免长时间占用 Redis 单线程。
     private const int EnqueueChunkSize = 1000;
-    private const int MaxPopBatch = 1000;
+    private const int MaxReceiveBatch = 1000;
+    private const string ConsumerGroup = "{{ProductLower}}";
+    private const string ConsumerName = "delivery";
 
-    // 死信列表保留的最大条数，超出后丢弃最旧的。
-    private const int DeadLetterLimit = 1000;
-
-    // LPOP key count 需要 Redis 6.2+。
-    private static readonly Version minimumServerVersion = new(6, 2);
-
-    private static readonly TimeSpan defaultWait = TimeSpan.FromSeconds(30);
+    private static readonly Version minimumServerVersion = new(8, 4);
 
     // 兜底轮询间隔：防止错过 Pub/Sub 通知（重连、订阅之前发出的通知等）。
     private static readonly TimeSpan fallbackPoll = TimeSpan.FromSeconds(1);
@@ -66,131 +45,127 @@ public class RedisQueueProvider<T>(
     private int _state;
 
     /// <inheritdoc />
-    /// <remarks>
-    /// 等待期间被取消时返回 default（而不是抛出异常）。
-    /// <paramref name="timeout"/> 为 <see cref="Timeout.InfiniteTimeSpan"/> 表示一直等待。
-    /// </remarks>
-    public async Task<T?> BlockingDequeueAsync(string? queueName = null, TimeSpan? timeout = null, CancellationToken cancellationToken = default)
+    public async Task<QueueDelivery<T>?> ReceiveAsync(TimeSpan leaseDuration, TimeSpan waitTimeout, string? queueName = null, CancellationToken cancellationToken = default)
     {
-        TimeSpan wait = timeout ?? defaultWait;
-        bool infinite = wait == Timeout.InfiniteTimeSpan;
-        if (!infinite)
+        IReadOnlyCollection<QueueDelivery<T>> deliveries = await this.ReceiveBatchAsync(new QueueReceiveRequest
         {
-            ArgumentOutOfRangeException.ThrowIfLessThan(wait, TimeSpan.Zero, nameof(timeout));
-        }
+            MaxBatchSize = 1,
+            LeaseDuration = leaseDuration,
+            WaitTimeout = waitTimeout
+        }, queueName, cancellationToken).ConfigureAwait(false);
+        return deliveries.FirstOrDefault();
+    }
 
+    /// <inheritdoc />
+    public async Task<IReadOnlyCollection<QueueDelivery<T>>> ReceiveBatchAsync(QueueReceiveRequest request, string? queueName = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(request.MaxBatchSize);
+        _ = GetLeaseMilliseconds(request.LeaseDuration);
+        ArgumentOutOfRangeException.ThrowIfLessThan(request.WaitTimeout, TimeSpan.Zero);
         string name = ResolveQueueName(queueName);
         long start = Stopwatch.GetTimestamp();
-        while (!cancellationToken.IsCancellationRequested)
+        while (true)
         {
-            // 必须在检查队列之前登记等待者，否则"检查之后、等待之前"到达的通知会丢失。
+            cancellationToken.ThrowIfCancellationRequested();
             TaskCompletionSource waiter = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            // 先登记等待者再读取消息，避免通知恰好落在读取与等待之间。
             this._waiters[waiter] = name;
             try
             {
-                (bool found, T? item) = await this.TryPopAsync(name).ConfigureAwait(false);
-                if (found)
+                List<QueueDelivery<T>> deliveries = await this.ReceiveAvailableAsync(name, request.MaxBatchSize,
+                    request.LeaseDuration, cancellationToken).ConfigureAwait(false);
+
+                if (deliveries.Count > 0)
                 {
-                    return item;
+                    RedisQueueTelemetry.Received.Add(deliveries.Count, CreateTags(name));
+                    logger.Received(name, deliveries.Count);
+                    return deliveries;
                 }
 
-                TimeSpan delay = fallbackPoll;
-                if (!infinite)
+                TimeSpan remaining = request.WaitTimeout - Stopwatch.GetElapsedTime(start);
+                if (remaining <= TimeSpan.Zero)
                 {
-                    TimeSpan remaining = wait - Stopwatch.GetElapsedTime(start);
-                    if (remaining <= TimeSpan.Zero)
-                    {
-                        return default;
-                    }
-
-                    if (remaining < delay)
-                    {
-                        delay = remaining;
-                    }
+                    return [];
                 }
 
-                await WaitForSignalAsync(waiter.Task, delay, cancellationToken).ConfigureAwait(false);
+                await WaitForSignalAsync(waiter.Task, remaining < fallbackPoll ? remaining : fallbackPoll, cancellationToken).ConfigureAwait(false);
             }
             finally
             {
                 this._waiters.TryRemove(waiter, out _);
             }
         }
-
-        return default;
     }
 
     /// <inheritdoc />
-    public async Task ClearAsync(string? queueName = null, CancellationToken cancellationToken = default)
+    public async Task<bool> CompleteAsync(string receipt, string? queueName = null, CancellationToken cancellationToken = default)
     {
-        string name = ResolveQueueName(queueName);
-        cancellationToken.ThrowIfCancellationRequested();
-        IDatabase database = this.GetStartedDatabase();
-        try
-        {
-            await database.KeyDeleteAsync(GetItemsKey(name)).ConfigureAwait(false);
-        }
-        catch (RedisException ex)
-        {
-            logger.ClearFailed(ex, name);
-            throw;
-        }
+        IReadOnlyCollection<string> completed = await this.CompleteBatchAsync([receipt], queueName, cancellationToken).ConfigureAwait(false);
+        return completed.Count == 1;
     }
 
     /// <inheritdoc />
-    public async Task<T?> DequeueAsync(string? queueName = null, CancellationToken cancellationToken = default)
+    public Task<IReadOnlyCollection<string>> CompleteBatchAsync(IReadOnlyCollection<string> receipts, string? queueName = null, CancellationToken cancellationToken = default)
     {
-        string name = ResolveQueueName(queueName);
-        cancellationToken.ThrowIfCancellationRequested();
-        (_, T? item) = await this.TryPopAsync(name).ConfigureAwait(false);
-        return item;
+        return this.ChangeDeliveriesAsync(receipts, null, queueName, cancellationToken);
     }
 
     /// <inheritdoc />
-    /// <remarks>
-    /// 无法反序列化的消息会被送入死信列表，不计入返回结果。队列中的消息不足时只返回实际数量。
-    /// </remarks>
-    public async Task<IReadOnlyCollection<T>> DequeueBatchAsync(int maxBatchSize, string? queueName = null, CancellationToken cancellationToken = default)
+    public async Task<bool> RenewAsync(string receipt, TimeSpan leaseDuration, string? queueName = null, CancellationToken cancellationToken = default)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxBatchSize);
+        IReadOnlyCollection<string> renewed = await this.RenewBatchAsync([receipt], leaseDuration, queueName, cancellationToken).ConfigureAwait(false);
+        return renewed.Count == 1;
+    }
+
+    /// <inheritdoc />
+    public Task<IReadOnlyCollection<string>> RenewBatchAsync(IReadOnlyCollection<string> receipts, TimeSpan leaseDuration, string? queueName = null, CancellationToken cancellationToken = default)
+    {
+        _ = GetLeaseMilliseconds(leaseDuration);
+        return this.ChangeDeliveriesAsync(receipts, leaseDuration, queueName, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> TransferAsync(QueueTransfer<T> transfer, string? queueName = null, CancellationToken cancellationToken = default)
+    {
+        IReadOnlyCollection<string> transferred = await this.TransferBatchAsync([transfer], queueName, cancellationToken).ConfigureAwait(false);
+        return transferred.Count == 1;
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyCollection<string>> TransferBatchAsync(IReadOnlyCollection<QueueTransfer<T>> transfers, string? queueName = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(transfers);
         string name = ResolveQueueName(queueName);
         cancellationToken.ThrowIfCancellationRequested();
-
-        // 循环内刻意不再检查取消令牌：消息一旦被弹出就只存在于内存中，
-        // 因为取消而放弃已弹出的消息会造成丢失。
-        List<T> results = [];
-        while (results.Count < maxBatchSize)
+        _ = this.GetStartedDatabase();
+        List<(string Receipt, string Target, RedisValue Payload)> prepared = [];
+        HashSet<string> uniqueReceipts = [with(StringComparer.Ordinal)];
+        // 整批校验和序列化完成后才写入，避免输入错误造成前半批已转移。
+        foreach (QueueTransfer<T> transfer in transfers)
         {
-            int request = Math.Min(maxBatchSize - results.Count, MaxPopBatch);
-            RedisValue[] items = await this.PopBatchAsync(name, request).ConfigureAwait(false);
-            List<RedisValue>? poison = null;
-            foreach (RedisValue raw in items)
+            cancellationToken.ThrowIfCancellationRequested();
+            ArgumentNullException.ThrowIfNull(transfer);
+            ArgumentException.ThrowIfNullOrWhiteSpace(transfer.Receipt);
+            ArgumentException.ThrowIfNullOrWhiteSpace(transfer.TargetQueueName);
+            ArgumentNullException.ThrowIfNull(transfer.Item);
+            if (!uniqueReceipts.Add(transfer.Receipt))
             {
-                if (this.TryDeserialize(name, raw, out T? value))
-                {
-                    results.Add(value!);
-                }
-                else
-                {
-                    (poison ??= []).Add(raw);
-                }
+                throw new ArgumentException("Transfers must not contain duplicate receipts.", nameof(transfers));
             }
 
-            if (poison is not null)
-            {
-                await this.DeadLetterAsync(name, [.. poison]).ConfigureAwait(false);
-            }
-
-            if (items.Length < request)
-            {
-                break; // 队列已取空
-            }
+            prepared.Add((transfer.Receipt, transfer.TargetQueueName, JsonSerializer.SerializeToUtf8Bytes(transfer.Item)));
         }
 
-        if (results.Count > 0)
+        List<string> results = [];
+        foreach ((string receipt, string target, RedisValue payload) in prepared)
         {
-            RedisQueueTelemetry.Dequeued.Add(results.Count, CreateTags(name));
-            logger.Dequeued(name, results.Count);
+            if (await this.ChangeDeliveryAsync(name, receipt, null, target, payload, cancellationToken).ConfigureAwait(false))
+            {
+                results.Add(receipt);
+                this.Notify(target);
+                RedisQueueTelemetry.Enqueued.Add(1, CreateTags(target));
+            }
         }
 
         return results;
@@ -215,6 +190,7 @@ public class RedisQueueProvider<T>(
 
             // 唤醒所有阻塞中的消费者，它们会在下一次检查时收到 ObjectDisposedException。
             this.Wake(null);
+            GC.SuppressFinalize(this);
         }
         finally
         {
@@ -245,7 +221,7 @@ public class RedisQueueProvider<T>(
         List<RedisValue> payloads = [];
         foreach (T item in items)
         {
-            // null 会被序列化成 JSON "null"，出队时无法区分为有效消息，所以在入队时就拒绝。
+            cancellationToken.ThrowIfCancellationRequested();
             if (item is null)
             {
                 throw new ArgumentException("Items must not contain null.", nameof(items));
@@ -265,47 +241,31 @@ public class RedisQueueProvider<T>(
             for (int offset = 0; offset < payloads.Count; offset += EnqueueChunkSize)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                RedisValue[] chunk = payloads.GetRange(offset, Math.Min(EnqueueChunkSize, payloads.Count - offset)).ToArray();
-                await database.ListRightPushAsync(itemsKey, chunk).ConfigureAwait(false);
+                ITransaction transaction = database.CreateTransaction();
+                transaction.AddCondition(Condition.StreamLengthGreaterThan(itemsKey, -1));
+                List<Task<RedisValue>> writes = [];
+                foreach (RedisValue payload in payloads.GetRange(offset, Math.Min(EnqueueChunkSize, payloads.Count - offset)))
+                {
+                    writes.Add(transaction.StreamAddAsync(itemsKey, "payload", payload));
+                }
+
+                if (!await transaction.ExecuteAsync().WaitAsync(cancellationToken).ConfigureAwait(false))
+                {
+                    throw new InvalidOperationException("The queue changed while enqueueing messages.");
+                }
+
+                await Task.WhenAll(writes).WaitAsync(cancellationToken).ConfigureAwait(false);
+                RedisQueueTelemetry.Enqueued.Add(writes.Count, CreateTags(name));
+                this.Notify(name);
             }
         }
-        catch (RedisException ex)
+        catch (Exception ex) when (ex is RedisException or InvalidOperationException)
         {
             logger.EnqueueFailed(ex, name, payloads.Count);
             throw;
         }
 
-        RedisQueueTelemetry.Enqueued.Add(payloads.Count, CreateTags(name));
         logger.Enqueued(name, payloads.Count);
-
-        // 先直接唤醒本进程内的消费者，再通过 Pub/Sub 通知其他进程。
-        // 通知是 fire-and-forget：丢失时消费者会在下一次兜底轮询时发现消息。
-        this.Wake(name);
-        _ = connection.GetSubscriber().PublishAsync(signalChannel, name, CommandFlags.FireAndForget);
-    }
-
-    /// <inheritdoc />
-    public int GetQueueCount(string? queueName = null)
-    {
-        long length = this.GetStartedDatabase().ListLength(GetItemsKey(ResolveQueueName(queueName)));
-
-        // 超过 int.MaxValue 时返回上限，而不是抛出 OverflowException。
-        return length > int.MaxValue ? int.MaxValue : (int)length;
-    }
-
-    /// <inheritdoc />
-    public async Task<T?> PeekAsync(string? queueName = null, CancellationToken cancellationToken = default)
-    {
-        string name = ResolveQueueName(queueName);
-        cancellationToken.ThrowIfCancellationRequested();
-        RedisValue raw = await this.GetStartedDatabase().ListGetByIndexAsync(GetItemsKey(name), 0).ConfigureAwait(false);
-        if (raw.IsNull)
-        {
-            return default;
-        }
-
-        // 毒消息在这里只会被记录日志；真正出队时才会被移入死信列表。
-        return this.TryDeserialize(name, raw, out T? value) ? value : default;
     }
 
     /// <inheritdoc />
@@ -334,7 +294,7 @@ public class RedisQueueProvider<T>(
                 Volatile.Write(ref this._state, Started);
                 logger.Started(typeof(T).Name, databaseIndex);
             }
-            catch (RedisException ex)
+            catch (Exception ex) when (ex is RedisException or NotSupportedException)
             {
                 logger.StartFailed(ex, typeof(T).Name);
                 throw;
@@ -370,42 +330,6 @@ public class RedisQueueProvider<T>(
         }
     }
 
-    /// <inheritdoc />
-    public bool TryDequeue(out T? item, string? queueName = null)
-    {
-        string name = ResolveQueueName(queueName);
-        IDatabase database = this.GetStartedDatabase();
-        RedisKey key = GetItemsKey(name);
-        while (true)
-        {
-            RedisValue raw;
-            try
-            {
-                raw = database.ListLeftPop(key);
-            }
-            catch (RedisException ex)
-            {
-                logger.DequeueFailed(ex, name);
-                throw;
-            }
-
-            if (raw.IsNull)
-            {
-                item = default;
-                return false;
-            }
-
-            if (this.TryDeserialize(name, raw, out item))
-            {
-                RedisQueueTelemetry.Dequeued.Add(1, CreateTags(name));
-                return true;
-            }
-
-            // 毒消息：送入死信列表后继续取下一条，避免非空队列看起来像空队列。
-            this.DeadLetter(name, raw);
-        }
-    }
-
     private static async Task WaitForSignalAsync(Task signal, TimeSpan delay, CancellationToken cancellationToken = default)
     {
         // 只保护这一处等待：RedisTimeoutException 派生自 TimeoutException，
@@ -417,21 +341,23 @@ public class RedisQueueProvider<T>(
         catch (TimeoutException)
         {
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-        }
     }
 
     private static TagList CreateTags(string name) => new() { { "queue", name }, { "payload_type", typeof(T).Name } };
 
     private static RedisKey GetItemsKey(string name) => $"{keyPrefix}items:{name}";
 
-    private static RedisKey GetDeadLetterKey(string name) => $"{keyPrefix}dead:{name}";
+    private static RedisKey GetReceiptKey(string name, RedisValue id) => $"{keyPrefix}receipt:{name.Length}:{name}:{id}";
+
+    private static long GetLeaseMilliseconds(TimeSpan leaseDuration)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(leaseDuration, TimeSpan.Zero);
+        return (long)Math.Ceiling(leaseDuration.TotalMilliseconds);
+    }
 
     private static string ResolveQueueName(string? queueName) => queueName is null ? DefaultQueueName :
         !string.IsNullOrWhiteSpace(queueName) ? queueName : throw new ArgumentException("Queue name must not be blank.", nameof(queueName));
 
-    // 不要修改：它决定了 Redis key，修改后已有队列里的数据将无法读取。
     private static string CreateKeyPrefix()
     {
         string typeHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(GetTypeIdentity(typeof(T)))));
@@ -469,123 +395,302 @@ public class RedisQueueProvider<T>(
             if (server.IsConnected && !server.IsReplica && server.Version < minimumServerVersion)
             {
                 throw new NotSupportedException(
-                    $"Redis {minimumServerVersion} or later is required (LPOP with count), but {server.EndPoint} is running {server.Version}.");
+                    $"Redis {minimumServerVersion} or later is required for Streams delivery, but {server.EndPoint} is running {server.Version}.");
             }
         }
     }
 
-    private async Task<RedisValue[]> PopBatchAsync(string name, int count)
+    private async Task<List<QueueDelivery<T>>> ReceiveAvailableAsync(string name, int limit, TimeSpan leaseDuration, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         IDatabase database = this.GetStartedDatabase();
+        RedisKey itemsKey = GetItemsKey(name);
         try
         {
-            // 注意：这里刻意不传取消令牌。命令一旦发出，服务端就可能已经弹出了消息，
-            // 此时放弃等待响应会导致消息丢失。
-            // key 不存在时 StackExchange.Redis 可能返回 null，而返回类型没有标注为可空，这里做防御处理。
-            RedisValue[]? popped = await database.ListLeftPopAsync(GetItemsKey(name), count).ConfigureAwait(false);
-            return popped ?? [];
+            try
+            {
+                await database.StreamCreateConsumerGroupAsync(itemsKey, ConsumerGroup, "0", createStream: true)
+                    .WaitAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (RedisServerException ex) when (ex.Message.StartsWith("BUSYGROUP", StringComparison.Ordinal))
+            {
+            }
+
+            List<QueueDelivery<T>> deliveries = [];
+            RedisValue start = "-";
+            // 先恢复待确认消息；有效凭据代表仍有人处理，跳过它们并继续分页，不能阻塞后续过期消息。
+            while (deliveries.Count < limit)
+            {
+                StreamPendingMessageInfo[] pending = await database.StreamPendingMessagesAsync(itemsKey, ConsumerGroup,
+                    MaxReceiveBatch, ConsumerName, start, "+").WaitAsync(cancellationToken).ConfigureAwait(false);
+                foreach (StreamPendingMessageInfo message in pending)
+                {
+                    QueueDelivery<T>? delivery = await this.TryReceivePendingAsync(name, message.MessageId,
+                        leaseDuration, cancellationToken).ConfigureAwait(false);
+                    if (delivery is not null)
+                    {
+                        deliveries.Add(delivery);
+                        if (deliveries.Count == limit)
+                        {
+                            return deliveries;
+                        }
+                    }
+                }
+
+                if (pending.Length < MaxReceiveBatch)
+                {
+                    break;
+                }
+
+                start = $"({pending[^1].MessageId}";
+            }
+
+            // 新消息先进入 Redis 待确认列表，再登记凭据；中途退出仍可由上面的恢复流程重新领取。
+            while (deliveries.Count < limit)
+            {
+                int count = Math.Min(limit - deliveries.Count, MaxReceiveBatch);
+                StreamEntry[] entries = await database.StreamReadGroupAsync(itemsKey, ConsumerGroup, ConsumerName, ">", count)
+                    .WaitAsync(cancellationToken).ConfigureAwait(false);
+                foreach (StreamEntry entry in entries)
+                {
+                    QueueDelivery<T>? delivery = await this.TryReceivePendingAsync(name, entry.Id,
+                        leaseDuration, cancellationToken).ConfigureAwait(false);
+                    if (delivery is not null)
+                    {
+                        deliveries.Add(delivery);
+                    }
+                }
+
+                if (entries.Length < count)
+                {
+                    break;
+                }
+            }
+
+            return deliveries;
         }
-        catch (RedisException ex)
+        catch (Exception ex) when (ex is RedisException or InvalidOperationException)
         {
-            logger.DequeueFailed(ex, name);
+            logger.DeliveryFailed(ex, name, "Receive");
             throw;
         }
     }
 
-    /// <summary>
-    /// 弹出一条可反序列化的消息；毒消息会被送入死信列表并跳过，
-    /// 这样一条坏消息不会让非空队列看起来像空队列。
-    /// </summary>
-    private async Task<(bool Found, T? Item)> TryPopAsync(string name)
+    private async Task<QueueDelivery<T>?> TryReceivePendingAsync(string name, RedisValue id, TimeSpan leaseDuration, CancellationToken cancellationToken = default)
     {
-        RedisKey key = GetItemsKey(name);
-        while (true)
+        cancellationToken.ThrowIfCancellationRequested();
+        IDatabase database = this.GetStartedDatabase();
+        RedisKey receiptKey = GetReceiptKey(name, id);
+        // 预读只用于快速跳过有效租约；事务条件才保证两个消费者不能同时登记本次交付。
+        if (await database.KeyExistsAsync(receiptKey).WaitAsync(cancellationToken).ConfigureAwait(false))
         {
-            IDatabase database = this.GetStartedDatabase();
-            RedisValue raw;
-            try
-            {
-                raw = await database.ListLeftPopAsync(key).ConfigureAwait(false);
-            }
-            catch (RedisException ex)
-            {
-                logger.DequeueFailed(ex, name);
-                throw;
-            }
-
-            if (raw.IsNull)
-            {
-                return (false, default);
-            }
-
-            if (this.TryDeserialize(name, raw, out T? value))
-            {
-                RedisQueueTelemetry.Dequeued.Add(1, CreateTags(name));
-                logger.Dequeued(name, 1);
-                return (true, value);
-            }
-
-            await this.DeadLetterAsync(name, [raw]).ConfigureAwait(false);
+            return null;
         }
+
+        RedisKey itemsKey = GetItemsKey(name);
+        DateTimeOffset expirationTime = await this.GetExpirationTimeAsync(itemsKey, leaseDuration, cancellationToken).ConfigureAwait(false);
+        string receipt = $"{id}|{Convert.ToHexString(RandomNumberGenerator.GetBytes(32))}";
+        ITransaction transaction = database.CreateTransaction();
+        transaction.AddCondition(Condition.KeyNotExists(receiptKey));
+        transaction.AddCondition(Condition.StreamLengthGreaterThan(itemsKey, 0));
+        Task<StreamEntry[]> claimed = transaction.StreamClaimAsync(itemsKey, ConsumerGroup, ConsumerName, 0, [id]);
+        // 先设置相对有效期，避免后续命令失败留下永久凭据；再统一到服务端计算的到期时间。
+        Task<bool> registered = transaction.StringSetAsync(receiptKey, receipt, TimeSpan.FromMilliseconds(GetLeaseMilliseconds(leaseDuration)));
+        Task<bool> expired = transaction.KeyExpireAsync(receiptKey, expirationTime.UtcDateTime);
+        if (!await transaction.ExecuteAsync().WaitAsync(cancellationToken).ConfigureAwait(false))
+        {
+            return null;
+        }
+
+        await Task.WhenAll(claimed, registered, expired).WaitAsync(cancellationToken).ConfigureAwait(false);
+        StreamEntry[] entries = await claimed.ConfigureAwait(false);
+        if (entries.Length == 0)
+        {
+            // 消息已不存在时只删除自己登记的凭据，不能误删另一轮交付的新凭据。
+            await database.StringDeleteAsync(receiptKey, ValueCondition.Equal(receipt))
+                .WaitAsync(cancellationToken).ConfigureAwait(false);
+
+            return null;
+        }
+
+        return this.ReadDelivery(name, entries[0], receipt, expirationTime);
     }
 
-    private bool TryDeserialize(string name, RedisValue raw, out T? value)
+    private async Task<DateTimeOffset> GetExpirationTimeAsync(RedisKey itemsKey, TimeSpan leaseDuration, CancellationToken cancellationToken = default)
     {
-        try
+        IDatabase database = this.GetStartedDatabase();
+        System.Net.EndPoint endpoint = await database.IdentifyEndpointAsync(itemsKey).WaitAsync(cancellationToken).ConfigureAwait(false)
+            ?? throw new InvalidOperationException("The Redis queue server could not be identified.");
+        // 以消息所在 Redis 节点的时间计算租约，避免应用副本的时钟差异改变所有权期限。
+        DateTime serverTime = await connection.GetServer(endpoint).TimeAsync().WaitAsync(cancellationToken).ConfigureAwait(false);
+        return new DateTimeOffset(DateTime.SpecifyKind(serverTime, DateTimeKind.Utc)).AddMilliseconds(GetLeaseMilliseconds(leaseDuration));
+    }
+
+    private async Task<IReadOnlyCollection<string>> ChangeDeliveriesAsync(IReadOnlyCollection<string> receipts, TimeSpan? leaseDuration, string? queueName, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(receipts);
+        string name = ResolveQueueName(queueName);
+        cancellationToken.ThrowIfCancellationRequested();
+        _ = this.GetStartedDatabase();
+        string[] snapshot = [.. receipts];
+        HashSet<string> uniqueReceipts = [with(StringComparer.Ordinal)];
+        // 在第一条修改前检查整个批次，重复凭据不能重复续期或产生含糊的批量结果。
+        foreach (string receipt in snapshot)
         {
-            // JSON "null" 反序列化出来是 null，不是有效消息，同样按毒消息处理。
-            value = JsonSerializer.Deserialize<T>((byte[])raw!) ?? throw new JsonException("The payload deserialized to null.");
-            return true;
+            ArgumentException.ThrowIfNullOrWhiteSpace(receipt);
+            if (!uniqueReceipts.Add(receipt))
+            {
+                throw new ArgumentException("Receipts must not contain duplicates.", nameof(receipts));
+            }
         }
-        catch (Exception ex) when (ex is JsonException or NotSupportedException or InvalidCastException)
+
+        List<string> successes = [];
+        foreach (string receipt in snapshot)
         {
-            // 绝不记录消息内容本身：其中可能包含 prompt、个人信息等敏感数据，只记录大小。
-            logger.PoisonMessage(ex, name, typeof(T).Name, raw.Length());
-            RedisQueueTelemetry.Poisoned.Add(1, CreateTags(name));
-            value = default;
+            if (await this.ChangeDeliveryAsync(name, receipt, leaseDuration, null, RedisValue.Null, cancellationToken).ConfigureAwait(false))
+            {
+                successes.Add(receipt);
+            }
+        }
+
+        return successes;
+    }
+
+    private async Task<bool> ChangeDeliveryAsync(string name, string receipt, TimeSpan? leaseDuration, string? target, RedisValue payload, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        IDatabase database = this.GetStartedDatabase();
+        string operation = target is not null ? "Transfer" : leaseDuration.HasValue ? "Renew" : "Complete";
+        int separator = receipt.IndexOf('|');
+        if (separator <= 0)
+        {
+            logger.DeliveryRejected(name, operation, "Invalid receipt format");
             return false;
         }
-    }
 
-    private async Task DeadLetterAsync(string name, RedisValue[] payloads)
-    {
+        RedisValue id = receipt[..separator];
+        RedisKey receiptKey = GetReceiptKey(name, id);
+        RedisKey itemsKey = GetItemsKey(name);
         try
         {
-            IDatabase database = connection.GetDatabase(options.Value.Database);
-            RedisKey key = GetDeadLetterKey(name);
+            if (await database.StringGetAsync(receiptKey).WaitAsync(cancellationToken).ConfigureAwait(false) != receipt)
+            {
+                logger.DeliveryRejected(name, operation, "Receipt expired or replaced");
+                return false;
+            }
 
-            // 事务：追加并裁剪长度，保证死信列表不会无限增长。
+            StreamPendingMessageInfo[] pending = await database.StreamPendingMessagesAsync(itemsKey, ConsumerGroup, 1,
+                ConsumerName, id, id).WaitAsync(cancellationToken).ConfigureAwait(false);
+            if (pending.Length == 0)
+            {
+                // 查询期间可能已被别人完成；凭据也失效则正常拒绝，凭据仍有效才是状态不一致。
+                if (await database.StringGetAsync(receiptKey).WaitAsync(cancellationToken).ConfigureAwait(false) != receipt)
+                {
+                    logger.DeliveryRejected(name, operation, "Receipt expired or replaced");
+                    return false;
+                }
+
+                throw new InvalidOperationException("The pending queue delivery is missing.");
+            }
+
+            DateTimeOffset? expirationTime = leaseDuration is TimeSpan duration
+                ? await this.GetExpirationTimeAsync(itemsKey, duration, cancellationToken).ConfigureAwait(false) : null;
             ITransaction transaction = database.CreateTransaction();
-            Task<long> push = transaction.ListRightPushAsync(key, payloads);
-            Task trim = transaction.ListTrimAsync(key, -DeadLetterLimit, -1);
-            await transaction.ExecuteAsync().ConfigureAwait(false);
-            await Task.WhenAll(push, trim).ConfigureAwait(false);
-            RedisQueueTelemetry.DeadLettered.Add(payloads.Length, CreateTags(name));
+            // 预读后租约仍可能到期或被重领，必须在提交时再次匹配原凭据，禁止恢复旧所有权。
+            transaction.AddCondition(Condition.StringEqual(receiptKey, receipt));
+            transaction.AddCondition(Condition.StreamLengthGreaterThan(itemsKey, 0));
+            if (expirationTime is DateTimeOffset expiration)
+            {
+                Task<bool> renewed = transaction.KeyExpireAsync(receiptKey, expiration.UtcDateTime);
+                bool success = await transaction.ExecuteAsync().WaitAsync(cancellationToken).ConfigureAwait(false)
+                    && await renewed.WaitAsync(cancellationToken).ConfigureAwait(false);
+                if (success)
+                {
+                    logger.DeliverySucceeded(name, operation, null);
+                }
+                else
+                {
+                    logger.DeliveryRejected(name, operation, "Lease or stream condition no longer holds");
+                }
+
+                return success;
+            }
+
+            Task<RedisValue>? appended = null;
+            if (target is not null)
+            {
+                RedisKey targetKey = GetItemsKey(target);
+                // 错误类型应抛出故障而非伪装成凭据失效；事务条件另外防止预读后的类型变化。
+                _ = await database.StreamLengthAsync(targetKey).WaitAsync(cancellationToken).ConfigureAwait(false);
+                transaction.AddCondition(Condition.StreamLengthGreaterThan(targetKey, -1));
+                appended = transaction.StreamAddAsync(targetKey, "payload", payload);
+            }
+
+            // 转移目标写入与源确认、删除、凭据清理必须一起提交，不能先结束源交付再投递目标。
+            Task<long> acknowledged = transaction.StreamAcknowledgeAsync(itemsKey, ConsumerGroup, id);
+            Task<long> deleted = transaction.StreamDeleteAsync(itemsKey, [id]);
+            Task<bool> removed = transaction.KeyDeleteAsync(receiptKey);
+            if (!await transaction.ExecuteAsync().WaitAsync(cancellationToken).ConfigureAwait(false))
+            {
+                logger.DeliveryRejected(name, operation, "Lease or stream condition no longer holds");
+                return false;
+            }
+
+            List<Task> commands = [acknowledged, deleted, removed];
+            if (appended is not null)
+            {
+                commands.Add(appended);
+            }
+
+            // Redis 事务执行期错误不会自动回滚；检查每条命令结果后才能报告完成，异常不代表未提交。
+            await Task.WhenAll(commands).WaitAsync(cancellationToken).ConfigureAwait(false);
+            if (await acknowledged.ConfigureAwait(false) != 1 || await deleted.ConfigureAwait(false) != 1 || !await removed.ConfigureAwait(false))
+            {
+                throw new InvalidOperationException("The queue delivery was not fully completed.");
+            }
+
+            logger.DeliverySucceeded(name, operation, target);
+            return true;
+        }
+        catch (Exception ex) when (ex is RedisException or InvalidOperationException)
+        {
+            logger.DeliveryFailed(ex, name, operation);
+            throw;
+        }
+    }
+
+    private QueueDelivery<T> ReadDelivery(string name, StreamEntry entry, string receipt, DateTimeOffset expirationTime)
+    {
+        byte[]? payload = (byte[]?)entry.Values.FirstOrDefault(field => field.Name == "payload").Value;
+        try
+        {
+            T item = payload is null ? throw new JsonException("The queue payload is missing.") :
+                JsonSerializer.Deserialize<T>(payload) ?? throw new JsonException("The payload deserialized to null.");
+            return new QueueDelivery<T>
+            {
+                Item = item,
+                Receipt = receipt,
+                LeaseExpirationTime = expirationTime
+            };
+        }
+        catch (Exception ex) when (ex is JsonException or NotSupportedException)
+        {
+            logger.PoisonMessage(ex, name, typeof(T).Name, payload?.LongLength ?? 0);
+            RedisQueueTelemetry.Poisoned.Add(1, CreateTags(name));
+            throw;
+        }
+    }
+
+    private void Notify(string name)
+    {
+        this.Wake(name);
+        try
+        {
+            connection.GetSubscriber().Publish(signalChannel, name, CommandFlags.FireAndForget);
         }
         catch (RedisException ex)
         {
-            // 不能因为毒消息让消费者崩溃，但这是真实的数据丢失，必须醒目地记录。
-            logger.DeadLetterFailed(ex, name, payloads.Length);
-        }
-    }
-
-    // 同步版本，供 TryDequeue 使用。
-    private void DeadLetter(string name, RedisValue payload)
-    {
-        try
-        {
-            IDatabase database = connection.GetDatabase(options.Value.Database);
-            RedisKey key = GetDeadLetterKey(name);
-            ITransaction transaction = database.CreateTransaction();
-            Task<long> push = transaction.ListRightPushAsync(key, payload);
-            Task trim = transaction.ListTrimAsync(key, -DeadLetterLimit, -1);
-            transaction.Execute();
-            Task.WaitAll(push, trim);
-            RedisQueueTelemetry.DeadLettered.Add(1, CreateTags(name));
-        }
-        catch (RedisException ex)
-        {
-            logger.DeadLetterFailed(ex, name, 1);
+            logger.SignalFailed(ex, name);
         }
     }
 

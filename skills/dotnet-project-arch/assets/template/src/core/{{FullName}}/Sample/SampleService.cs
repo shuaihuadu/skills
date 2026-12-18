@@ -83,6 +83,19 @@ public sealed class SampleService(ISampleRepository sampleRepository) : ISampleS
         string? normalizedDescription = NormalizeOptional(request.Description, "description", 1000);
 
         Sample updated = existing with
+// {{#IF_WORKER}}
+        {
+            Name = normalizedName,
+            Description = normalizedDescription,
+            Status = request.Status,
+        };
+        if (updated == existing)
+        {
+            return ToResponse(existing);
+        }
+
+        updated = updated with
+// {{#ENDIF_WORKER}}
         {
             Name = normalizedName,
             Description = normalizedDescription,

@@ -1,6 +1,7 @@
 // Copyright (c) {{Company}}. All rights reserved.
 
 global using System.Buffers;
+global using System.Collections.Concurrent;
 global using System.ComponentModel.DataAnnotations;
 global using System.Diagnostics.CodeAnalysis;
 global using System.Security.Cryptography;
@@ -15,3 +16,5 @@ global using {{FullName}}.Queue.Redis;
 global using Microsoft.AspNetCore.Identity;
 global using Microsoft.Extensions.Configuration;
 global using Microsoft.Extensions.DependencyInjection;
+global using Microsoft.Extensions.Logging;
+global using Microsoft.Extensions.Options;

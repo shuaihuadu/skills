@@ -1,0 +1,7 @@
+services:
+  worker:
+    ports:
+      - "127.0.0.1:${{{ProductUpper}}_WORKER_PORT:-32003}:8080"
+    environment:
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      OTEL_EXPORTER_OTLP_PROTOCOL: ${OTEL_EXPORTER_OTLP_PROTOCOL:-http/protobuf}

@@ -78,6 +78,23 @@ public sealed class SamplesController(ISampleService sampleService) : ApiControl
         return this.Ok(response);
     }
 
+// {{#IF_WORKER}}
+    /// <summary>投递异步更新任务，202 不表示数据库已经更新。</summary>
+    /// <param name="id">目标资源标识。</param>
+    /// <param name="request">更新请求。</param>
+    /// <param name="queueService">异步任务服务。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>无正文的已接受响应。</returns>
+    [HttpPost("{id}/update-tasks")]
+    [ProducesResponseType(StatusCodes.Status202Accepted)]
+    public async Task<IActionResult> QueueUpdateAsync(string id, [FromBody] SampleUpdateRequest request,
+        [FromServices] ISampleQueueService queueService, CancellationToken cancellationToken = default)
+    {
+        await queueService.QueueUpdateAsync(id, request, cancellationToken);
+        return this.Accepted();
+    }
+// {{#ENDIF_WORKER}}
+
     /// <summary>
     /// 删除指定示例资源。
     /// </summary>

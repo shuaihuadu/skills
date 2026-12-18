@@ -13,6 +13,13 @@ services:
       {{Product}}__Security__Encryption__ActiveVersion: ${{{Product}}__Security__Encryption__ActiveVersion:?set the active encryption key version}
       {{Product}}__Security__Encryption__MasterKey: ${{{Product}}__Security__Encryption__MasterKey:?set the active encryption key}
       ASPNETCORE_HTTP_PORTS: "8080"
+<!-- {{#IF_WORKER}} -->
+      {{Product}}__Queue__Redis__ConnectionString: redis:6379
+<!-- {{#ENDIF_WORKER}} -->
     depends_on:
       migrator:
         condition: service_completed_successfully
+<!-- {{#IF_WORKER}} -->
+      redis:
+        condition: service_healthy
+<!-- {{#ENDIF_WORKER}} -->

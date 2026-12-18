@@ -40,10 +40,30 @@ SAMPLE_ONLY_FILES: Set[str] = {
     "src/app/webapi/{{FullName}}.WebApi/Controllers/{{ApiVersionNs}}/SamplesController.cs",
     "src/app/webapi/{{FullName}}.WebApi/Controllers/{{ApiVersionNs}}/Models/PagedResponse.cs",
     "tests/{{FullName}}.WebApi.Tests/SampleServiceTests.cs",
+    "src/app/worker/{{FullName}}.QueueConsumer.Worker/HealthChecks/WorkerDatabaseHealthCheck.cs",
+    "src/core/{{FullName}}.Abstractions/Core/Services/Sample/ISampleQueueService.cs",
+    "src/core/{{FullName}}.Abstractions/Core/Services/Sample/SampleUpdateMessage.cs",
+    "src/core/{{FullName}}/QueueConsumer/Handlers/SampleUpdateMessageHandler.cs",
+    "src/core/{{FullName}}/Sample/SampleQueueService.cs",
+}
+
+WORKER_ONLY_PREFIXES = (
+    "src/app/worker/",
+    "src/core/{{FullName}}/QueueConsumer/",
+    "src/core/{{FullName}}.Abstractions/Core/Services/QueueConsumer/",
+    "docker/worker/",
+)
+WORKER_ONLY_FILES = {
+    "src/core/{{FullName}}.Abstractions/Core/Services/Sample/ISampleQueueService.cs",
+    "src/core/{{FullName}}.Abstractions/Core/Services/Sample/SampleUpdateMessage.cs",
+    "src/core/{{FullName}}/Sample/SampleQueueService.cs",
+    "src/app/webapi/{{FullName}}.WebApi/QueueProviderHostedService.cs",
+    "tests/{{FullName}}.WebApi.Tests/QueueConsumerWorkerTests.cs",
+    "tests/{{FullName}}.WebApi.Tests/WorkerHostTests.cs",
 }
 
 IDENTIFIER_PART_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
-UNRESOLVED_PLACEHOLDER_RE = re.compile(r"(?<!\{)\{\{[A-Za-z0-9_]+\}\}(?!\})")
+UNRESOLVED_PLACEHOLDER_RE = re.compile(r"(?<!\{)\{\{(?:[A-Za-z0-9_]+|#(?:IF|ELSE|ENDIF)_[A-Z_]+)\}\}(?!\})")
 
 
 def split_words(pascal_or_name: str) -> List[str]:
@@ -195,10 +215,11 @@ def apply_single_conditional(text: str, flag_name: str, enabled: bool) -> str:
     return "".join(out_lines)
 
 
-def apply_conditionals(text: str, with_tenant: bool, with_sample: bool) -> str:
-    """按开关依次处理 TENANT 与 SAMPLE 条件块。"""
+def apply_conditionals(text: str, with_tenant: bool, with_sample: bool, with_worker: bool = False) -> str:
+    """按开关依次处理 TENANT、SAMPLE 与 WORKER 条件块。"""
     text = apply_single_conditional(text, "TENANT", with_tenant)
     text = apply_single_conditional(text, "SAMPLE", with_sample)
+    text = apply_single_conditional(text, "WORKER", with_worker)
     return re.sub(r"\n{3,}", "\n\n", text)
 
 
@@ -215,6 +236,7 @@ def render_project(
     with_tenant: bool,
     with_sample: bool,
     force: bool,
+    with_worker: bool = False,
 ) -> int:
     if not template_dir.is_dir():
         raise FileNotFoundError(f"找不到模板目录：{template_dir}")
@@ -242,6 +264,8 @@ def render_project(
                 continue
             if not with_sample and rel_posix in SAMPLE_ONLY_FILES:
                 continue
+            if not with_worker and (rel_posix in WORKER_ONLY_FILES or rel_posix.startswith(WORKER_ONLY_PREFIXES)):
+                continue
 
             rendered_rel = replace_tokens(rel_posix, tokens)
             dst_path = output_dir / Path(*rendered_rel.split("/"))
@@ -250,7 +274,7 @@ def render_project(
             with open(src_path, "r", encoding="utf-8") as f:
                 raw = f.read()
 
-            content = apply_conditionals(raw, with_tenant, with_sample)
+            content = apply_conditionals(raw, with_tenant, with_sample, with_worker)
             content = replace_tokens(content, tokens)
 
             with open(dst_path, "w", encoding="utf-8", newline="\n") as f:
@@ -336,6 +360,11 @@ def parse_args(argv: List[str]) -> argparse.Namespace:
         action="store_false",
         help="不包含 Sample 示例，生成纯净空业务基座（默认）。",
     )
+    worker_group = parser.add_mutually_exclusive_group()
+    worker_group.add_argument("--with-worker", dest="with_worker", action="store_true", default=False,
+                              help="包含可靠队列消费服务、消息处理器契约和独立 Worker 宿主。")
+    worker_group.add_argument("--no-worker", dest="with_worker", action="store_false",
+                              help="不生成消费服务或 Worker（默认），保留基础队列 Provider。")
     parser.add_argument(
         "--api-version",
         default=None,
@@ -377,6 +406,7 @@ def main(argv: List[str]) -> int:
             with_tenant=args.with_tenant,
             with_sample=args.with_sample,
             force=args.force,
+            with_worker=args.with_worker,
         )
     except Exception as exc:
         print(f"初始化失败：{exc}", file=sys.stderr)
@@ -395,6 +425,7 @@ def main(argv: List[str]) -> int:
     print(f"  展示名称   : {tokens['ProductDisplayName']}")
     print(f"  多租户支持 : {'已启用' if args.with_tenant else '未启用（单租户）'}")
     print(f"  示例模块   : {'已包含（Sample 完整分层示例）' if args.with_sample else '未包含'}")
+    print(f"  消费 Worker: {'已包含' if args.with_worker else '未包含'}")
     print(f"  默认 API   : {tokens['ApiVersionDate']} ({tokens['ApiVersionNs']})")
     print(f"  生成文件数 : {file_count}")
     return 0

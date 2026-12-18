@@ -2,5 +2,10 @@
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <ProjectReference Include="../../src/app/webapi/{{FullName}}.WebApi/{{FullName}}.WebApi.csproj" />
+  <!-- {{#IF_WORKER}} -->
+    <ProjectReference Include="../../src/providers/queue/{{FullName}}.Queue.Redis/{{FullName}}.Queue.Redis.csproj" />
+    <ProjectReference Include="../../src/app/worker/{{FullName}}.QueueConsumer.Worker/{{FullName}}.QueueConsumer.Worker.csproj" />
+    <PackageReference Include="Testcontainers.Redis" />
+  <!-- {{#ENDIF_WORKER}} -->
   </ItemGroup>
 </Project>

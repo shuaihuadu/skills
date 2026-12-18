@@ -61,6 +61,46 @@ public sealed class RedisCacheProviderTests
     }
 
     /// <summary>
+    /// 验证两种写入方式兼容原子取出，重复添加不覆盖，跨实例并发只能取出一次。
+    /// </summary>
+    /// <param name="useTryAdd">是否使用不覆盖写入。</param>
+    /// <returns>表示测试操作的任务。</returns>
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task GetAndRemoveAsync_WhenConsumedConcurrently_ReturnsOriginalValueOnlyOnceAsync(bool useTryAdd)
+    {
+        // Arrange
+        using ServiceProvider firstServices = BuildServices(database: 9);
+        using ServiceProvider secondServices = BuildServices(database: 9);
+        ICacheProvider first = firstServices.GetRequiredService<ICacheProvider>();
+        ICacheProvider second = secondServices.GetRequiredService<ICacheProvider>();
+        string key = Guid.NewBusinessId();
+        Dictionary<string, string> payload = new() { ["name"] = "一次性值" };
+        CancellationToken cancellationToken = this.TestContext.CancellationToken;
+        if (useTryAdd)
+        {
+            Assert.IsTrue(await first.TryAddAsync(key, payload, TimeSpan.FromMinutes(1), cancellationToken));
+        }
+        else
+        {
+            await first.SetAsync(key, payload, TimeSpan.FromMinutes(1), cancellationToken);
+        }
+
+        // Act
+        bool duplicateAdded = await second.TryAddAsync(key, new Dictionary<string, string> { ["name"] = "replacement" }, TimeSpan.FromMinutes(1), cancellationToken);
+        Dictionary<string, string>?[] results = await Task.WhenAll(Enumerable.Range(0, 16).Select(index =>
+            (index % 2 == 0 ? first : second).ConsumeAsync<string, Dictionary<string, string>>(key, cancellationToken)));
+        Dictionary<string, string>? missing = await first.GetAsync<string, Dictionary<string, string>>(key, cancellationToken);
+
+        // Assert
+        Assert.IsFalse(duplicateAdded);
+        Assert.AreEqual(1, results.Count(value => value is not null));
+        Assert.AreEqual(payload["name"], results.Single(value => value is not null)!["name"]);
+        Assert.IsNull(missing);
+    }
+
+    /// <summary>
     /// 验证 JSON 表示相同的不同键类型、不同数据库及队列连接不会串用。
     /// </summary>
     /// <returns>表示测试操作的任务。</returns>
@@ -223,10 +263,10 @@ public sealed class RedisCacheProviderTests
 
         IConfiguration configuration = new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
         ServiceCollection services = new();
-        {{Product}}Builder appBuilder = services.Add{{Product}}(configuration).UseCache();
+        {{Product}}Builder gateway = services.Add{{Product}}(configuration).UseCache();
         if (includeQueue)
         {
-            appBuilder.UseQueue();
+            gateway.UseQueue();
         }
 
         return services.BuildServiceProvider();

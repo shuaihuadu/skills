@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk.Worker">
+  <PropertyGroup>
+    <RootNamespace>{{FullName}}.QueueConsumer.Worker</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- 暴露 /health/live 与 /health/ready 端点供 Kubernetes / Aspire 探针检查 -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../core/{{FullName}}/{{FullName}}.csproj" />
+    <ProjectReference Include="../../aspire/{{FullName}}.ServiceDefaults/{{FullName}}.ServiceDefaults.csproj" />
+  </ItemGroup>
+</Project>

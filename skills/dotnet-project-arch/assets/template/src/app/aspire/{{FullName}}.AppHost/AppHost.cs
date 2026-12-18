@@ -35,7 +35,7 @@ IResourceBuilder<PostgresServerResource> postgres = builder.AddPostgres("postgre
     .WithDataVolume();
 IResourceBuilder<PostgresDatabaseResource> database = postgres.AddDatabase("{{ProductKebab}}-db", "{{ProductSnake}}");
 IResourceBuilder<RedisResource> redis = builder.AddRedis("redis")
-    .WithImageTag("8-alpine")
+    .WithImageTag("8.4-alpine")
     .WithDataVolume();
 
 // 复用独立迁移进程初始化架构和种子；失败时不启动 WebApi，运行时宿主不承担 DDL。
@@ -68,5 +68,24 @@ builder.AddDotnetProject(
     .WaitFor(database)
     .WaitFor(redis)
     .WaitForCompletion(migrator);
+
+// {{#IF_WORKER}}
+int workerPort = builder.Configuration.GetRequiredSection("Ports:Worker").Get<int>();
+IResourceBuilder<DotnetProjectResource> worker = builder.AddDotnetProject(
+        "{{CompanyKebab}}-{{ProductKebab}}-worker",
+        Path.Combine("..", "..", "worker", "{{FullName}}.QueueConsumer.Worker", "{{FullName}}.QueueConsumer.Worker.csproj"),
+        options => options.ExcludeLaunchProfile = true)
+    .WithHttpEndpoint(port: workerPort)
+    .WithHttpHealthCheck("/health/ready")
+    .WithEnvironment("DOTNET_ENVIRONMENT", builder.Environment.EnvironmentName)
+    .WithEnvironment("{{Product}}__Queue__Redis__ConnectionString", redis.Resource.ConnectionStringExpression)
+    .WaitFor(redis);
+// {{#IF_SAMPLE}}
+worker.WithReference(database, connectionName: "{{Product}}DbConnection")
+    .WithEnvironment("{{Product}}__Persistence__PostgreSql__Schema", "{{ProductSnake}}")
+    .WaitFor(database)
+    .WaitForCompletion(migrator);
+// {{#ENDIF_SAMPLE}}
+// {{#ENDIF_WORKER}}
 
 builder.Build().Run();

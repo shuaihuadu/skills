@@ -74,6 +74,44 @@ public sealed class SampleServiceTests
         Assert.AreEqual(created, result.Items.Single());
     }
 
+// {{#IF_WORKER}}
+    [TestMethod]
+    public async Task QueueUpdateAsync_ProcessesPartialBatch_AndReplayDoesNotModifyAgain()
+    {
+        StubRepository repository = new();
+        ISampleService service = new SampleService(repository);
+        SampleResponse created = await service.CreateAsync(new SampleCreateRequest { Code = "sample-queue", Name = "Original" });
+        QueueConsumerWorkerTests.InMemoryQueueProvider<QueueMessage> queue = new();
+        ISampleQueueService producer = new SampleQueueService(service, queue);
+        await producer.QueueUpdateAsync(created.Id, new SampleUpdateRequest { Name = "Updated", Status = SampleStatus.Disabled });
+        QueueMessage message = queue.Snapshot(QueueConsumerOptions.ApplicationQueue).Single();
+        Assert.AreEqual("Original", repository.Saved!.Name);
+        SampleUpdateMessageHandler handler = new(service, Microsoft.Extensions.Logging.Abstractions.NullLogger<SampleUpdateMessageHandler>.Instance);
+        QueueMessage malformed = message with { Id = Guid.NewBusinessId(), PayloadJson = "{" };
+
+        IReadOnlyList<QueueMessage> failed = await handler.HandleBatchAsync([message, malformed]);
+
+        Assert.AreEqual(malformed.Id, failed.Single().Id);
+        Assert.AreEqual("Updated", repository.Saved!.Name);
+        Assert.AreEqual(SampleStatus.Disabled, repository.Saved.Status);
+        Sample saved = repository.Saved;
+        Assert.AreEqual(0, (await handler.HandleBatchAsync([message])).Count);
+        Assert.AreEqual(saved, repository.Saved);
+    }
+
+    [TestMethod]
+    public async Task QueueUpdateAsync_WhenEnqueueFails_PropagatesFailure()
+    {
+        ISampleService service = new SampleService(new StubRepository());
+        SampleResponse created = await service.CreateAsync(new SampleCreateRequest { Code = "sample-queue", Name = "Original" });
+        QueueConsumerWorkerTests.InMemoryQueueProvider<QueueMessage> queue = new() { FailOnEnqueue = true };
+        ISampleQueueService producer = new SampleQueueService(service, queue);
+
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => producer.QueueUpdateAsync(created.Id,
+            new SampleUpdateRequest { Name = "Updated" }));
+    }
+// {{#ENDIF_WORKER}}
+
     private sealed class StubRepository : ISampleRepository
     {
         public Sample? Saved { get; private set; }

@@ -34,7 +34,7 @@ internal sealed class ConfigurationKeySet(string activeVersion, Dictionary<strin
     /// 读取并校验配置中的当前密钥版本和版本化密钥，生成供运行时查找的快照。
     /// </summary>
     /// <param name="section">密钥配置节，其中 <c>ActiveVersion</c> 指定当前版本，<c>Keys</c> 以版本为键存放 Base64 编码的密钥。</param>
-    /// <param name="includeMasterKey">是否从当前配置节的 <c>MasterKey</c> 读取活动加密密钥。</param>
+    /// <param name="includeMasterKey">是否从当前配置节的 <c>MasterKey</c> 读取活动加密密钥；为 false 时仅从 <c>Keys</c> 读取密钥。</param>
     /// <returns>包含当前版本及所有已配置版本的密钥集合。</returns>
     /// <exception cref="InvalidOperationException">版本缺失、无效或重复，当前版本没有对应密钥，或密钥缺失、不是有效的 Base64 或解码后不是 32 字节。</exception>
     /// <remarks>

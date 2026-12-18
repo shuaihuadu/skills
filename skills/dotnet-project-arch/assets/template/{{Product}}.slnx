@@ -25,6 +25,11 @@
     <Folder Name="/src/app/webapi/">
         <Project Path="src/app/webapi/{{FullName}}.WebApi/{{FullName}}.WebApi.csproj" />
     </Folder>
+<!-- {{#IF_WORKER}} -->
+    <Folder Name="/src/app/worker/">
+        <Project Path="src/app/worker/{{FullName}}.QueueConsumer.Worker/{{FullName}}.QueueConsumer.Worker.csproj" />
+    </Folder>
+<!-- {{#ENDIF_WORKER}} -->
     <Folder Name="/src/core/">
         <Project Path="src/core/{{FullName}}.Abstractions/{{FullName}}.Abstractions.csproj" />
         <Project Path="src/core/{{FullName}}/{{FullName}}.csproj" />
